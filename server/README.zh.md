@@ -73,6 +73,8 @@ NAT 换了公网端口时，客户端用 `JOIN` 第 6 段带旧口令重新握�
 | `--srate-state` | 60 | 每端点每秒状态包（游戏 30 包/秒） |
 | `--srate-relay` | 60 | 每端点每秒 `SRLY` 中转包（游戏 30 包/秒） |
 | `--srate-chat` | 3 | 每端点每秒聊天 |
+| `--srate-control` / `--sburst-control` | 64 / 96 | 每端点每秒结构化控制信封 / 突发（和聊天分开的桶） |
+| `--control-head` / `--control-ops` | 空 | 哪些聊天算控制信封：`@duel:<头>\|<epoch>\|<局号>\|<操作>\|…`，操作在逗号列表里。空（4net 默认）= 没有任何聊天拿 control 预算；游戏生成的服务端填自己的信封 |
 | `--srate-pick` | 5 | 每端点每秒捡道具上报 |
 | `--srate-report` | 20 | 每端点每秒 `SREPORT`（客户端 4 次/秒） |
 | `--srate-join` | 10 | 每端点每秒 `JOIN`（客户端 1 次/秒） |

@@ -540,7 +540,7 @@ local function roomLabel(kind, label, tg)
     local mode
     if not isMp then mode = T("[旧版]", "[CLASSIC]")
     elseif tg.m == "duel" then mode = T("[对决]", "[DUEL]")
-    elseif tg.m == "royale" then mode = T("[生存]", "[ROYALE]")
+    elseif U.ROOM_TAG[tg.m] then mode = T(U.ROOM_TAG[tg.m][1], U.ROOM_TAG[tg.m][2])     -- 玩法 mod 自己登记的（U.addRoomTag）
     elseif tg.m == "score" then mode = T("[积分]", "[SCORE]")
     else mode = T("[淘汰]", "[ELIM]") end
     local tags = { mode }
@@ -1233,6 +1233,7 @@ end
 
 -- 0.34：服务器大厅 / 排位的同意绑定当时填的那台服务器地址——换了地址就是另一台，要再问一次
 CONSENT.PER_SERVER = { server = true }     -- F4b：排位的键由 U.addMode 加
+CONSENT.WITH_MP = {}     -- 玩法 mod 的同意项里标了 withMp 的（U.addConsent）：开 / 进多人房时和 mp 一起问
 function CONSENT.serverAddr()
     local lb = netuiRead(now()) or {}
     return ((lb.srv or ""):gsub("^%s+", ""):gsub("%s+$", "")):lower()
@@ -1376,7 +1377,13 @@ function CONSENT.gate(cmd, extra, replay)
         netuiFlash(T("没装多人模块：只能开 / 加入旧版 1v1 房间", "NO MULTIPLAYER MODULE: CLASSIC 1V1 ROOMS ONLY"))
         return false
     end
-    if isMp then keys[#keys + 1] = "mp" end
+    if isMp then
+        keys[#keys + 1] = "mp"
+        local extra = {}
+        for k in pairs(CONSENT.WITH_MP) do if CONSENT.TEXT[k] then extra[#extra + 1] = k end end
+        table.sort(extra)
+        for _, k in ipairs(extra) do keys[#keys + 1] = k end
+    end
     if not isMp and CONSENT.TEXT.spec and keys[2] ~= nil and (cmd == "host" or cmd == "join" or cmd == "spectate")
        and not ((netuiRead(now()) or {}).mode == "ai") then keys[#keys + 1] = "spec" end     -- 11-14：观战 mod 的项（观众收到你的对局数据）
     for _, k in ipairs(keys) do
@@ -1592,9 +1599,17 @@ function U.addConsent(d, owner)
     if type(d) ~= "table" or type(d.key) ~= "string" or type(d.text) ~= "table" then error("addConsent：要 { key, title, text = { ver, zh, en } }", 2) end
     d.text.ext = owner or d.owner or "?"
     d.text.mod = true     -- 玩法 mod 的项（隐私说明页也列）；插件的项没有这个标记
+    if d.withMp then CONSENT.WITH_MP[d.key] = true end     -- 往多人房上加的玩法 mod：开 / 进多人房时和 mp 一起问
     CONSENT.TEXT[d.key] = d.text
     if d.title then CONSENT.PRIVACY_TITLE[d.key] = d.title end
     if d.perServer then CONSENT.PER_SERVER[d.key] = true end
+end
+-- 玩法 mod 往多人房加的玩法：房间列表里的玩法标签（tg.m = 玩法名）。没登记的照旧显示成 [淘汰]
+U.ROOM_TAG = {}
+function U.addRoomTag(m, zh, en)
+    if type(m) ~= "string" or not m:match("^[%a_]+$") or type(zh) ~= "string" then return false end
+    U.ROOM_TAG[m] = { zh, en or zh }
+    return true
 end
 function U.page(name, items, title, head) U.pages[name] = { items = items, title = title, head = head } end
 function U.pagePrefixReg(prefix, items, title, head) U.pagePrefix[prefix] = { items = items, title = title, head = head } end

@@ -40,7 +40,10 @@ class Lobby:
         self.process = subprocess.Popen(
             [shutil.which("node"), str(ROOT / "server/fornet-lobby-server.mjs"),
              "--host", "127.0.0.1", "--port", str(self.address[1]),
-             "--quiet", *self.extra],
+             "--quiet",
+             # The neutral server grants no control budget by default; tests use a sample envelope (PBZ's generated server ships the royale mod's).
+             "--control-head", "ry|3", "--control-ops", "cfg,o,c,B_REQ,B_META,B_STATE,B_HIT,B_DEAD,B_GRANT,B_ACK,B_SYNC,B_ABIL,X_PART",
+             *self.extra],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:

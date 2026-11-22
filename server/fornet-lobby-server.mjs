@@ -98,7 +98,7 @@ const arg = (name, def) => {
 // 换成那套名字的默认值（整行替换，标记 @wire-defaults 别删），或者启动时给 --wire-server / --wire-peer。客户端联机程序要用同一套（WireTag.cs）。
 // server：服务器控制包标记 "<server>|REG|…"；peer：对端包前缀（这里只认转发头 "<peer>R|" / W / V / U）；
 // alias：另一个也认的控制包标记（回包用对方来时的那个，空 = 不认）；env：环境变量前缀；ranked：排位模块默认文件名；map：服务器房默认地图名
-const WIRE_DEFAULTS = { server: '4N', peer: '4N', alias: '', env: 'FORNET_', ranked: './ranked.mjs', map: 'Map_Server' };     // @wire-defaults
+const WIRE_DEFAULTS = { server: '4N', peer: '4N', alias: '', env: 'FORNET_', ranked: './ranked.mjs', map: 'Map_Server', controlHead: '', controlOps: '' };     // @wire-defaults
 const WS = arg('--wire-server', WIRE_DEFAULTS.server);
 const WP = arg('--wire-peer', WIRE_DEFAULTS.peer);
 const WALIAS = arg('--wire-alias', WIRE_DEFAULTS.alias) || '';
@@ -482,11 +482,17 @@ function serverRoomJoin(room, from, f, now) {
     if (room.match) sendServerRoomMpm(room);
 }
 
-const ADAPTER_CONTROL_OPS = new Set(['cfg', 'o', 'c', 'B_REQ', 'B_META', 'B_STATE', 'B_HIT', 'B_DEAD', 'B_GRANT', 'B_ACK', 'B_SYNC', 'B_ABIL', 'X_PART']);
+// 结构化控制消息拿独立的 control 预算（不被聊天 3 条/秒的限速吞掉）。信封格式由游戏 / 玩法 mod 定，服务器只认配置：
+//   @duel:<头>|<epoch>|<局号>|<操作>|…，头 = --control-head（WIRE_DEFAULTS.controlHead），操作在 --control-ops（逗号分隔）里。
+// 中性默认两项都空 = 没有任何聊天能拿 control 预算（全按 chat 限速）；服务器不知道玩家装了哪些 mod，没人发这种信封时这项不起作用。
+const CONTROL_HEAD = arg('--control-head', WIRE_DEFAULTS.controlHead || '') || '';
+const CONTROL_OPS = new Set(String(arg('--control-ops', WIRE_DEFAULTS.controlOps || '') || '').split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z_]{1,16}$/.test(x)));
+const CONTROL_PREFIX = '@duel:' + CONTROL_HEAD + '|';
 function isAdapterControl(text) {
+    if (!CONTROL_HEAD || CONTROL_OPS.size === 0 || !text.startsWith(CONTROL_PREFIX)) return false;
     if (Buffer.byteLength(text, 'utf8') > 1024) return false;
-    const header = /^@duel:ry\|3\|([A-Za-z0-9_]{1,48})\|([1-9][0-9]*)\|([A-Za-z_]+)\|/.exec(text);
-    return !!header && Number.isSafeInteger(Number(header[2])) && ADAPTER_CONTROL_OPS.has(header[3]);
+    const header = /^([A-Za-z0-9_]{1,48})\|([1-9][0-9]*)\|([A-Za-z_]+)\|/.exec(text.slice(CONTROL_PREFIX.length));
+    return !!header && Number.isSafeInteger(Number(header[2])) && CONTROL_OPS.has(header[3]);
 }
 
 function serverRoomChat(room, from, token, text, size, now) {

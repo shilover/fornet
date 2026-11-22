@@ -33,6 +33,7 @@ namespace ForNet {
                 return (int)typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { cli });
             }
             GameInfo.Load(AppDomain.CurrentDomain.BaseDirectory);
+            if (args[0] == "wanted") { Console.WriteLine(LocalStorageIdentity.Wanted(args[1]) ? "1" : "0"); return 0; }
             ulong account = ulong.Parse(args[1]);
             typeof(Bridge).GetProperty("MyId").GetSetMethod(true).Invoke(null, new object[] { account });
             typeof(Bridge).GetProperty("Ready").GetSetMethod(true).Invoke(null, new object[] { account != 0 });
@@ -139,6 +140,28 @@ class IdentityTests(unittest.TestCase):
         (self.saves / "12345" / SAVE_FILE).mkdir()
         self.assertEqual(self.resolve(), "")
 
+    def wanted(self):
+        result = subprocess.run([str(self.exe), "wanted", str(self.net)], capture_output=True, text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip() == "1"
+
+    def need_identity(self, name="needs_identity", on=True, flag="1"):
+        mod = self.net.parent / "mods" / name
+        mod.mkdir(parents=True, exist_ok=True)
+        (mod / "manifest.txt").write_text("name=%s\nlocalstore=%s\n" % (name, flag), encoding="ascii")
+        if on:
+            (mod / "on.txt").write_text("", encoding="ascii")
+        return mod
+
+    def test_identity_is_only_wanted_by_an_enabled_mod_that_declares_it(self):
+        self.account("12345678901234567")
+        self.assertFalse(self.wanted(), "no mods: the lobby must not resolve a save identity")
+        self.need_identity("disabled_mod", on=False)
+        self.need_identity("other_mod", flag="0")
+        self.assertFalse(self.wanted(), "a disabled mod or one without localstore=1 does not ask for it")
+        self.need_identity()
+        self.assertTrue(self.wanted())
+
     def test_save_is_not_opened_even_when_exclusively_locked(self):
         account = self.account("12345678901234567")
         self.assertEqual(self.resolve(locked=account / SAVE_FILE), self.expected(account))
@@ -146,6 +169,7 @@ class IdentityTests(unittest.TestCase):
     def test_local_session_identity_is_absent_from_all_wire_messages(self):
         account = self.account("12345678901234567")
         key = self.expected(account)
+        self.need_identity()     # the session line only exists while an enabled mod declares localstore=1
         packets = []
         stop = threading.Event()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:

@@ -2769,7 +2769,7 @@ namespace ForNet
                     // v0.22.0：签名 / 拒收 / 可靠事件的统计（窗口状态、测试读这里；Lua 只用前几个键）
                     GamePipe.Out(fSession, "role=" + Role + "\nconnected=" + (Connected ? 1 : 0) + "\npeer=" + PeerStr + "\nspecs=" + Spectators + "\nrelay=" + (RelayOn ? 1 : 0) + "\nqpos=" + QPos + "\nqlen=" + QLen + "\nqmsg=" + QueueMsg
                                              + "\nmode=" + Mode + "\nt=" + Kv.F(Link.UnixNow(), "0.0")
-                                             + "\nlocalstore=" + LocalStorageIdentity.Get(Path.GetDirectoryName(fSession))
+                                             + (LocalStorageIdentity.Wanted(Path.GetDirectoryName(fSession)) ? "\nlocalstore=" + LocalStorageIdentity.Get(Path.GetDirectoryName(fSession)) : "")     // 按需：有启用的 mod 声明 localstore=1 才写
                                              + "\nsig=" + (Wire.Signed ? 1 : 0) + "\nrej=" + Wire.Rejected + "\nrejbad=" + Wire.RejBad
                                              + "\nrejtime=" + Wire.RejTime + "\nrejunsigned=" + Wire.RejUnsigned + "\nrejsigned=" + Wire.RejSigned
                                              + "\nhint=" + Wire.Hint() + "\npeerapp=" + (Wire.PeerApp ?? "") + "\npeerproto=" + Wire.PeerProto

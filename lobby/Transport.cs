@@ -1,14 +1,43 @@
 // 传输层接口（从 Bridge.cs 挪出来：发布版不编译 Bridge.cs，见 build.bat release）。
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 
 namespace ForNet
 {
     // Local-only storage key supplied by the game adapter. Never put this in a packet.
+    // 按需：只有启用着的玩法 mod（<net>\..\mods\<名>\on.txt）在 manifest.txt 里写了 localstore=1 才算（Wanted）；
+    // 没有这样的 mod 时不碰存档目录，session.txt 里也不写 localstore=。
     static class LocalStorageIdentity
     {
         public static Func<string, string> Resolve = delegate { return ""; };
+        static string wantDir; static DateTime wantAt = DateTime.MinValue; static bool wantVal;
+        public static bool Wanted(string netDir)
+        {
+            try
+            {
+                var now = DateTime.UtcNow;
+                if (netDir == wantDir && (now - wantAt).TotalSeconds < 5) return wantVal;
+                bool v = false;
+                string top = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(netDir)), "mods");
+                if (Directory.Exists(top))
+                    foreach (var d in Directory.GetDirectories(top))
+                    {
+                        string mf = Path.Combine(d, "manifest.txt");
+                        if (!File.Exists(Path.Combine(d, "on.txt")) || !File.Exists(mf)) continue;
+                        foreach (var raw in File.ReadAllLines(mf))
+                        {
+                            int eq = raw.IndexOf('=');
+                            if (eq > 0 && raw.Substring(0, eq).Trim() == "localstore" && raw.Substring(eq + 1).Trim() == "1") { v = true; break; }
+                        }
+                        if (v) break;
+                    }
+                wantDir = netDir; wantAt = now; wantVal = v;
+                return v;
+            }
+            catch (Exception) { return false; }
+        }
         public static string Get(string dir)
         {
             try

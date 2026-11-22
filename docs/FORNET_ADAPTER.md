@@ -129,6 +129,9 @@ FMATCH = mk({ out = out, MATCH = MATCH, ... })
 - `MpMesh.BroadcastState` 可以传递适件构造的状态包；`BroadcastAiState` 只为房主登记的本地机器人编号代发状态，`IMpAiBot` 接收与生成状态正文。这些都不是引擎 Actor 复制接口。基底没有原生 NPC/Boss 的网络实体 ID、生成/销毁复制、行为与动画驱动、权威血量/伤害裁决、死亡/掉落单次结算或中途加入快照。
 - 所以发送 Boss 名字/位置通报不等于共享 Boss，发送血量数值也不等于共享伤害。原生共享敌人需要游戏适件实现上述全部生命周期与权威校验；现有本地机器人不能直接当成任意原生敌人的复制能力。
 
+- 服务器房里哪些聊天算结构化控制信封、拿独立的 control 预算（`--srate-control` / `--sburst-control`），由 `--control-head` / `--control-ops`（`WIRE_DEFAULTS.controlHead / controlOps`）配置；4net 默认空 = 不给任何聊天 control 预算。信封格式属于游戏 / 玩法 mod，游戏的生成服务端填默认值（影之刃零：`tools/gen_pbz_server.py` 填庞镇生存 mod 的 `ry|3`）。
+- 本机存档身份 `localstore=`（`LocalStorageIdentity`，适件注入 `Resolve`）按需：只有启用着的 mod（`mods\<名>\on.txt`）在 `manifest.txt` 里写 `localstore=1` 时，联机程序才解析并写进 session.txt（`Wanted`，5 秒缓存）；永远不进任何包。
+
 回归测试：`python -X utf8 -I tests/test_mp_admission.py`（只需 Node.js，无游戏或联机程序构建），覆盖真实 UDP 标签透传、中途加入、满员拒绝、服务器控制盖章及伪造拒绝。加参数 `lobby/FornetLobby-base.exe` 可验证编译程序的同批连续控制发送和盖章回包交付，`tests/run_all.py` 默认包含这项。它不证明游戏已经完成新成员初始化或原生敌人同步。
 
 ## 7. 版本

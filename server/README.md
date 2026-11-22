@@ -73,6 +73,8 @@ Each source endpoint gets a token bucket per message type (capacity = the per-se
 | `--srate-state` | 60 | State packets per endpoint per second (the game sends 30/s) |
 | `--srate-relay` | 60 | `SRLY` relay packets per endpoint per second (30/s in game) |
 | `--srate-chat` | 3 | Chat per endpoint per second |
+| `--srate-control` / `--sburst-control` | 64 / 96 | Structured control envelopes per endpoint per second / burst (separate bucket from chat) |
+| `--control-head` / `--control-ops` | empty | Which chat texts count as control envelopes: `@duel:<head>\|<epoch>\|<match id>\|<op>\|…` with `<op>` in the comma list. Empty (4net default) = nothing gets the control budget; a game's generated server fills in its own envelope |
 | `--srate-pick` | 5 | Pickup reports per endpoint per second |
 | `--srate-report` | 20 | `SREPORT` per endpoint per second (clients send 4/s) |
 | `--srate-join` | 10 | `JOIN` per endpoint per second (clients send 1/s) |
