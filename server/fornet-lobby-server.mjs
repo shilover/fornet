@@ -148,11 +148,13 @@ const S_RATE = {
     state: numArg('--srate-state', 60, 1, 600),       // 状态包 / 秒（游戏 30 包/秒）
     relay: numArg('--srate-relay', 60, 1, 600),       // SRLY 中转 / 秒（游戏 30 包/秒）
     chat: numArg('--srate-chat', 3, 1, 100),          // 聊天 / 秒
+    control: numArg('--srate-control', 64, 1, 256),  // Authenticated adapter controls / second
     pick: numArg('--srate-pick', 5, 1, 100),          // 捡道具 / 秒
     report: numArg('--srate-report', 20, 1, 300),     // 低频上报 / 秒（客户端 4 次/秒）
     join: numArg('--srate-join', 10, 1, 100),         // JOIN 握手 / 秒（客户端 1 次/秒）
     srelay: numArg('--srate-srelay', 10, 1, 100),     // SRELAY 请求 / 秒（客户端 5 秒一次）
 };
+const S_CONTROL_BURST = numArg('--sburst-control', 96, 1, 512);
 const S_MAX_PACKET = numArg('--smax-packet', MAX_PACKET, 128, MAX_PACKET);   // 服务器房单包上限（整包字节）
 const S_BAN_DROPS = numArg('--sban-drops', 100, 1, 100000);                  // 一个端点在一个窗口里被限速丢弃多少次
 const S_BAN_WINDOW = numArg('--sban-window', 10, 1, 600);                    // 计这次数的窗口（秒）
@@ -246,6 +248,7 @@ function createServerRoom() {
         full: false, seen: Date.now(), started: 0, match: null, pairs: new Map(), taken: new Map(), nextMid: 0,
         // 多人服务器房第一位玩家当对局主机
         matchHost: 0, mpState: 'idle',
+        pidEpoch: '', pidHighWater: 0, pidPolicyHold: false,
         // 鉴权 / 限速：每个端点的令牌桶、超限计数、临时拉黑、日志节流
         rate: new Map(), over: new Map(), bans: new Map(), secLog: new Map(),
         sec: { badToken: 0, badEp: 0, badSize: 0, rate: 0, banned: 0, ban: 0, rejoin: 0 },
@@ -286,13 +289,14 @@ function securityDrop(room, from, why, now) {
 // 令牌桶：容量 = 每秒上限（允许 1 秒的突发），按"端点 + 消息类型"分开
 function takeToken(room, from, kind, now) {
     const rate = S_RATE[kind] || 60;
+    const capacity = kind === 'control' ? S_CONTROL_BURST : rate;
     const key = from + '|' + kind;
     let b = room.rate.get(key);
-    if (!b) { b = { tokens: rate, at: now }; room.rate.set(key, b); }
+    if (!b) { b = { tokens: capacity, at: now }; room.rate.set(key, b); }
     else {
         const dt = Math.max(0, now - b.at) / 1000;
         b.at = now;
-        b.tokens = Math.min(rate, b.tokens + dt * rate);
+        b.tokens = Math.min(capacity, b.tokens + dt * rate);
     }
     if (b.tokens < 1) return false;
     b.tokens -= 1;
@@ -333,7 +337,7 @@ function serverRoomAuth(room, from, token, kind, size, now) {
     if (!p) { room.sec.badEp++; securityDrop(room, from, '不在这个房间 / 端点变了', now); return null; }
     if (!sameToken(token, p.token)) { room.sec.badToken++; securityDrop(room, from, '会话口令不对', now); return null; }
     if (size > S_MAX_PACKET) { room.sec.badSize++; securityDrop(room, from, `单包 ${size} 字节超过上限 ${S_MAX_PACKET}`, now); return null; }
-    if (!takeToken(room, from, kind, now)) { rateDrop(room, from, now); return null; }
+    if (kind && !takeToken(room, from, kind, now)) { rateDrop(room, from, now); return null; }
     p.seen = now;
     return p;
 }
@@ -371,6 +375,7 @@ function updateServerRoomMatchHost(room, why) {
     const nextHost = earliest ? earliest.pid : 0;
     if (room.matchHost !== nextHost) {
         room.matchHost = nextHost;
+        if (room.pidEpoch) room.pidPolicyHold = true;
         room.mpState = 'idle';     // 对局主机变了就把 room.mpState 清成 idle
         log(`[room] ${room.id} 对局主机 → ${nextHost}（${why}）`);
         const msg = `${WS}|SMHOST|${nextHost}`;
@@ -417,6 +422,7 @@ function serverRoomJoin(room, from, f, now) {
         }
     }
     if (!p) {
+        if (room.pidPolicyHold && room.players.size > 0) { send(`${WS}|ERR|${room.id}|pidpolicy`, from); return; }
         if (room.players.size >= room.size) { send(`${WS}|ERR|${room.id}|full`, from); return; }
         if (room.kind === 'mp') {
             // 多人房（淘汰 / 积分 / 对决）对局中也收：进来的人这局先观战，下局参加（游戏脚本管）
@@ -425,7 +431,13 @@ function serverRoomJoin(room, from, f, now) {
         }
         let pid = room.kind === 'mp' ? 2 : 1;
         const used = new Set([...room.players.values()].map((x) => x.pid));
-        while (used.has(pid)) pid++;
+        if (room.kind === 'mp' && room.pidEpoch) {
+            pid = Math.max(room.pidHighWater || 0, ...used) + 1;
+            if (pid > 64) { send(`${WS}|ERR|${room.id}|pidexhausted`, from); return; }
+            room.pidHighWater = pid;
+        } else {
+            while (used.has(pid)) pid++;
+        }
         p = {
             pid, ep: from, local: clean(f[3], 32), nick: clean(f[4], 24), joined: now, seen: now,
             dead: 0, scored: 0, score: 0, alive: true, deathAt: 0, claimBy: null, pos: null,
@@ -470,10 +482,28 @@ function serverRoomJoin(room, from, f, now) {
     if (room.match) sendServerRoomMpm(room);
 }
 
+const ADAPTER_CONTROL_OPS = new Set(['cfg', 'o', 'c', 'B_REQ', 'B_META', 'B_STATE', 'B_HIT', 'B_DEAD', 'B_GRANT', 'B_ACK', 'B_SYNC', 'B_ABIL', 'X_PART']);
+function isAdapterControl(text) {
+    if (Buffer.byteLength(text, 'utf8') > 1024) return false;
+    const header = /^@duel:ry\|3\|([A-Za-z0-9_]{1,48})\|([1-9][0-9]*)\|([A-Za-z_]+)\|/.exec(text);
+    return !!header && Number.isSafeInteger(Number(header[2])) && ADAPTER_CONTROL_OPS.has(header[3]);
+}
+
 function serverRoomChat(room, from, token, text, size, now) {
-    const p = serverRoomAuth(room, from, token, 'chat', size, now);
+    // Authenticate endpoint + session + packet size before classifying any prefix.
+    const p = serverRoomAuth(room, from, token, null, size, now);
     if (!p) return;
-    const msg = `${WS}|SCHAT|${p.pid}|${clean(p.nick, 24) || '玩家' + p.pid}|${clean(text, 200)}`;
+    const kind = isAdapterControl(text) ? 'control' : 'chat';
+    if (!takeToken(room, from, kind, now)) { rateDrop(room, from, now); return; }
+    // Match the player-hosted control channel: only the authenticated sender gets stamped.
+    // Keep payload separators for adapter control messages; ordinary chat stays sanitized.
+    if (text.startsWith('@duel@')) return;
+    const control = text.startsWith('@duel:');
+    if (control && Buffer.byteLength(text, 'utf8') > 1024) return; // Never truncate structured controls.
+    const body = control
+        ? `@duel@${p.pid}:${text.slice(6).replace(/[\t\r\n]/g, ' ')}`
+        : clean(text, 200);
+    const msg = `${WS}|SCHAT|${p.pid}|${clean(p.nick, 24) || '玩家' + p.pid}|${body}`;
     for (const q of room.players.values()) if (q !== p) send(msg, q.ep);
 }
 
@@ -487,6 +517,17 @@ function serverRoomState(room, from, text, now) {
     // 多人房看对局主机 SSTATE 正文里的 mpm=<状态>:... 记 room.mpState，mpx=<模式> 记 room.mpMode / room.mpTeams
     if (room.kind === 'mp' && p.pid === room.matchHost) {
         const body = text.slice(nl + 1);
+        const fences = [...body.matchAll(/(?:^|\n)pidepoch=([^\n]*)/g)];
+        if (fences.length === 1) {
+            const epoch = fences[0][1].replace(/\r$/, '');
+            if (epoch === '' || /^[!-~]{1,48}$/.test(epoch)) {
+                if (epoch !== room.pidEpoch || epoch === '') {
+                    room.pidEpoch = epoch;
+                    room.pidHighWater = epoch ? Math.max(0, ...room.players.keys()) : 0;
+                    room.pidPolicyHold = false;
+                }
+            }
+        }
         const m = body.match(/(?:^|\n)mpm=([a-zA-Z0-9_]+):/);
         if (m) room.mpState = m[1];
         // 游戏发 mpx=<玩法>:<分队 0/1>:<增益>:<围攻>（game_multi.lua 状态包）

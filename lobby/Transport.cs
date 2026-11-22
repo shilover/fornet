@@ -5,6 +5,24 @@ using System.Text;
 
 namespace ForNet
 {
+    // Local-only storage key supplied by the game adapter. Never put this in a packet.
+    static class LocalStorageIdentity
+    {
+        public static Func<string, string> Resolve = delegate { return ""; };
+        public static string Get(string dir)
+        {
+            try
+            {
+                string value = Resolve != null ? Resolve(dir) : "";
+                if (value == null || value.Length != 32) return "";
+                foreach (char c in value)
+                    if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) return "";
+                return value;
+            }
+            catch (Exception) { return ""; }
+        }
+    }
+
     // 传输层：UDP（Link、ServerLink）和开发版的桥接平台（BridgeLink）都实现它；Session 只认这个接口
     interface ITransport
     {

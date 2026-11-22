@@ -315,6 +315,8 @@ namespace ForNet
         public volatile string DeniedMsg;
         internal static string ParseDeniedMsg(string s)
         {
+            if (s != null && s.IndexOf("pidpolicy", StringComparison.Ordinal) >= 0) return L.T("等待房主更新编号策略，请稍后重试", "Waiting for the host's new player ID policy; retry shortly");
+            if (s != null && s.IndexOf("pidexhausted", StringComparison.Ordinal) >= 0) return L.T("本轮房间编号已耗尽，请重建房间", "Room player IDs exhausted; recreate the room");
             if (s != null && s.IndexOf("inmatch", StringComparison.Ordinal) >= 0) return L.T("对局进行中，这局打完再进", "Match in progress, join after it ends");
             if (s != null && s.IndexOf("|full", StringComparison.Ordinal) >= 0) return L.T("房间已满", "Room is full");
             return L.T("房间暂不可加入", "Room cannot be joined right now");
@@ -652,6 +654,13 @@ namespace ForNet
                 // 多人房间不收 1v1 对手：没编号的人（满员时来的）发来的状态包 / 普通握手吞掉，别被锁成对手；观战握手照旧交给观战
                 if (mesh != null && !IsSpecHello(s)) mesh.TellOldClient(from, s);     // 旧版 1v1 握手：回版本号，让它显示"版本不一致，建议更新"
                 return !IsSpecHello(s) && (s.Contains("seq=") || s.StartsWith(WireTag.P + "HELLO", StringComparison.Ordinal));
+            }
+            if (r == -2 || r == -3)
+            {
+                MpRefused++;
+                var exhausted = wire.Seal(WireTag.P + "BUSY|" + (r == -2 ? "pidexhausted" : "pidpolicy") + "\n");
+                try { Udp.Send(exhausted, exhausted.Length, from); } catch (Exception) { }
+                return true;
             }
             if (r < 0) { MpRefused++; if (hello && mesh != null) mesh.DuelRefuseFull(from); return true; }     // 对决模式满了明说；普通多人房满了不回绝：握手留着，有人走了就补上（M3，test_mp_lobby）
             if (r == 2)
@@ -1338,10 +1347,17 @@ namespace ForNet
             Rel.OnDeliver = data => HandlePeerEvent(Peers.PeerRow, data);
             Rel.InterceptEnqueue = data =>
             {
+                var sl = T as ServerLink;
+                if (sl != null && sl.ServerRoom && data.StartsWith("chat ", StringComparison.Ordinal))
+                {
+                    // SCHAT has no reliable-channel ACK. Do not queue it behind an
+                    // unacknowledged event; adapter controls implement their own retries.
+                    sl.Send(Kv.Utf8.GetBytes(data));
+                    return true;
+                }
                 var mlk = T as IMpLink;
                 if (mlk == null || mlk.Mesh == null || !mlk.Mesh.Enabled) return false;
-                var sl = T as ServerLink;
-                if (sl != null && sl.ServerRoom) return false;     // 服务器房聊天走 SCHAT
+                if (sl != null && sl.ServerRoom) return false;
                 if (Role == "host" && mlk.Mesh.IsHost)
                 {
                     if (data.StartsWith("chat "))
@@ -1411,6 +1427,7 @@ namespace ForNet
                 mlink.Mesh.DeliverRel = ev => Rel.DeliverLocal(ev);
                 mlink.Mesh.OnHostChanged += delegate(int newHost, int newEpoch)
                 {
+                    Peers.HoldPidEpoch(mlink.Mesh.LastHostPidEpoch);
                     if (mlink.Mesh.MyPid == newHost)
                     {
                         PromoteToHost();
@@ -2752,6 +2769,7 @@ namespace ForNet
                     // v0.22.0：签名 / 拒收 / 可靠事件的统计（窗口状态、测试读这里；Lua 只用前几个键）
                     GamePipe.Out(fSession, "role=" + Role + "\nconnected=" + (Connected ? 1 : 0) + "\npeer=" + PeerStr + "\nspecs=" + Spectators + "\nrelay=" + (RelayOn ? 1 : 0) + "\nqpos=" + QPos + "\nqlen=" + QLen + "\nqmsg=" + QueueMsg
                                              + "\nmode=" + Mode + "\nt=" + Kv.F(Link.UnixNow(), "0.0")
+                                             + "\nlocalstore=" + LocalStorageIdentity.Get(Path.GetDirectoryName(fSession))
                                              + "\nsig=" + (Wire.Signed ? 1 : 0) + "\nrej=" + Wire.Rejected + "\nrejbad=" + Wire.RejBad
                                              + "\nrejtime=" + Wire.RejTime + "\nrejunsigned=" + Wire.RejUnsigned + "\nrejsigned=" + Wire.RejSigned
                                              + "\nhint=" + Wire.Hint() + "\npeerapp=" + (Wire.PeerApp ?? "") + "\npeerproto=" + Wire.PeerProto
@@ -2856,6 +2874,12 @@ namespace ForNet
                     if (loc.TryGetValue("v", out v) && v == "2" && loc.TryGetValue("seq", out seq) && seq != lastSeq)
                     {
                         lastSeq = seq;
+                        var pidLink = T as IMpLink;
+                        if (Role == "host" && pidLink != null && pidLink.Mesh != null && pidLink.Mesh.IsHost)
+                        {
+                            Peers.ApplyPidEpochState(text, pidLink.Mesh.Pids(), pidLink.Mesh.MyPid);
+                            if (!Peers.PidPolicyHeld) pidLink.Mesh.LastHostPidEpoch = Peers.PidEpoch;
+                        }
                         string m;
                         if (loc.TryGetValue("map", out m)) LocalMap = m;
                         if (loc.TryGetValue("mt", out m)) LocalMt = m;
@@ -2886,6 +2910,8 @@ namespace ForNet
                         foreach (var raw in text.Split('\n'))
                         {
                             var line = raw.TrimEnd('\r');
+                            if (raw.StartsWith("pidepoch=", StringComparison.Ordinal))
+                                line = raw.EndsWith("\r", StringComparison.Ordinal) ? raw.Substring(0, raw.Length - 1) : raw;
                             if (line.Length == 0 || line.StartsWith("st=") || line.StartsWith("nm=")
                                 || line.StartsWith("pv=") || line.StartsWith("av=") || line.StartsWith("rk=")
                                 || line.StartsWith("uid=") || line.StartsWith("sh=")) continue;

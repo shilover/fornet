@@ -242,6 +242,8 @@ namespace ForNet
         public int MpMax = 4;
         public int MpSeen = 1;
         public string MpRoster = "";
+        // Last explicit policy observed from the authenticated authoritative host.
+        public string LastHostPidEpoch;
         public Action<int, int> OnHostChanged;
         public Action<int, int, string> OnRosterUpdated;
         DateTime lastMpBroadcast = DateTime.MinValue;
@@ -1003,6 +1005,11 @@ namespace ForNet
                 string dec = meshDzIn.Take(StripSrc(tagged), null, "a" + pid);
                 if (dec == null) return;
                 tagged = dec + "src=" + pid + "\n";
+            }
+            if (!IsHost && !isAi && pid == HostPid)
+            {
+                string policy;
+                if (PeerTable.TryPidEpochState(tagged, out policy)) LastHostPidEpoch = policy;
             }
             if (Deliver != null) Deliver(tagged);
             if (IsHost && !isAi && OnHumanStateForAi != null)

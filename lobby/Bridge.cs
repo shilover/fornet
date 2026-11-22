@@ -655,6 +655,12 @@ namespace ForNet
                 if (mesh != null && !Link.IsSpecHello(s)) mesh.TellOldClient(h, s);     // 旧版 1v1 握手：回版本号，让它显示"版本不一致，建议更新"
                 return false;
             }
+            if (r == -2 || r == -3)
+            {
+                mpRefused++;
+                try { Bridge.SendTo(h, wire.Seal(WireTag.P + "BUSY|" + (r == -2 ? "pidexhausted" : "pidpolicy") + "\n"), 1); } catch (Exception) { }
+                return true;
+            }
             if (r < 0) { mpRefused++; if (hello && mesh != null) mesh.DuelRefuseFull(h); return true; }     // 对决模式满了明说；普通多人房满了不回绝：连接留着，有人走了就补上（和局域网一样， 撤回 的回绝）
             if (mesh != null)
             {

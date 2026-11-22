@@ -540,6 +540,7 @@ local function roomLabel(kind, label, tg)
     local mode
     if not isMp then mode = T("[旧版]", "[CLASSIC]")
     elseif tg.m == "duel" then mode = T("[对决]", "[DUEL]")
+    elseif tg.m == "royale" then mode = T("[生存]", "[ROYALE]")
     elseif tg.m == "score" then mode = T("[积分]", "[SCORE]")
     else mode = T("[淘汰]", "[ELIM]") end
     local tags = { mode }

@@ -632,6 +632,7 @@ namespace ForNet
             {
                 return !Link.IsSpecHello(s) && (s.Contains("seq=") || s.StartsWith(WireTag.P + "HELLO", StringComparison.Ordinal));
             }
+            if (r == -2 || r == -3) { RawTo(wire.Seal(WireTag.P + "BUSY|" + (r == -2 ? "pidexhausted" : "pidpolicy") + "\n"), from); return true; }
             if (r < 0) { if (hello && mesh != null) mesh.DuelRefuseFull(from); return true; }     // 对决模式满了明说；普通多人房满了不回绝：握手留着，有人走了就补上
             if (r == 2)
             {
@@ -990,7 +991,14 @@ namespace ForNet
                 {
                     int nl = chat.IndexOf('\n');
                     if (nl >= 0) chat = chat.Substring(0, nl);
-                    sendSrv(WireTag.S + "|SCHAT|" + serverToken + "|" + LobbyServer.Clean(chat));
+                    // Adapter controls use '|' inside their payload. Only strip line delimiters;
+                    // the authenticated server stamps the sender before forwarding the message.
+                    bool control = chat.StartsWith("@duel:", StringComparison.Ordinal);
+                    if (control && Kv.Utf8.GetByteCount(chat) > 1024) return;
+                    string body = control
+                        ? chat.Replace("\t", " ").Replace("\r", " ").Replace("\n", " ")
+                        : LobbyServer.Clean(chat);
+                    sendSrv(WireTag.S + "|SCHAT|" + serverToken + "|" + body);
                 }
                 return;
             }
@@ -1356,7 +1364,9 @@ namespace ForNet
                         }
                         break;
                     }
-                    error = why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
+                    error = why == "pidpolicy" ? L.T("等待房主更新编号策略，请稍后重试", "Waiting for the host's new player ID policy; retry shortly")
+                          : why == "pidexhausted" ? L.T("本轮房间编号已耗尽，请重建房间", "Room player IDs exhausted; recreate the room")
+                          : why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
                           : why == "full" ? L.T("房间已满", "The room is full")
                           : why == "inmatch" ? L.T("对局进行中，这局打完再进", "Match in progress, join after it ends")
                           // 排位房间
@@ -1365,7 +1375,7 @@ namespace ForNet
                           : why == "ranked" ? L.T("这是" + GameInfo.RankedLongZh + "房间：用\"" + GameInfo.RankedZh + "\"方式加入", "This is a ranked room: join it from Ranked")
                           : why == "banned" ? L.T("你被这台大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
                           : L.T("大厅服务器报错：", "Lobby server error: ") + why;
-                    if (why == "inmatch" && DeniedMsg == null) { DeniedMsg = error; log(error); }
+                    if ((why == "inmatch" || why == "pidexhausted") && DeniedMsg == null) { DeniedMsg = error; log(error); }
                     break;
                 case "RELAYOK":
                     if (f.Length > 2 && f[2] == sid && !relayOk)

@@ -102,6 +102,52 @@ namespace ForNet
         readonly List<object> order = new List<object>();
         object lastDown;
         readonly Dictionary<object, PeerRow> mp = new Dictionary<object, PeerRow>();
+        string pidEpoch = "";
+        int pidHighWater;
+        bool pidPolicyHold;
+        public string PidEpoch { get { lock (sync) return pidEpoch; } }
+        public bool PidPolicyHeld { get { lock (sync) return pidPolicyHold; } }
+        public void HoldPidEpoch(string previous)
+        {
+            lock (sync)
+            {
+                if (previous == "" || (previous == null && pidEpoch.Length == 0))
+                { pidEpoch = ""; pidHighWater = 0; pidPolicyHold = false; return; }
+                pidPolicyHold = true;
+                if (previous != null) pidEpoch = previous;
+            }
+        }
+        public static bool TryPidEpochState(string body, out string value)
+        {
+            value = null;
+            int fields = 0;
+            foreach (string raw in body.Split('\n'))
+            {
+                string line = raw.EndsWith("\r", StringComparison.Ordinal) ? raw.Substring(0, raw.Length - 1) : raw;
+                if (line.StartsWith("pidepoch=", StringComparison.Ordinal)) { fields++; value = line.Substring(9); }
+            }
+            if (fields != 1 || value.Length > 48) return false;
+            foreach (char c in value) if (c < '!' || c > '~') return false;
+            return true;
+        }
+        // Only local authoritative state may release a migration hold. Replaying
+        // the old epoch cannot resume allocation without a fresh explicit policy.
+        public void ApplyPidEpochState(string body, ICollection<int> current, int self)
+        {
+            string value;
+            if (!TryPidEpochState(body, out value)) return;
+            lock (sync)
+            {
+                if (pidPolicyHold && value.Length > 0 && value == pidEpoch) return;
+                pidPolicyHold = false;
+                if (value != pidEpoch) { pidEpoch = value; pidHighWater = 0; }
+                if (pidEpoch.Length == 0) return;
+                pidHighWater = Math.Max(pidHighWater, self);
+                if (current != null) foreach (int id in current) pidHighWater = Math.Max(pidHighWater, id);
+                foreach (var row in mp.Values)
+                    if ((DateTime.UtcNow - row.LastRx).TotalSeconds <= MpCfg.Lost) pidHighWater = Math.Max(pidHighWater, row.Pid);
+            }
+        }
         readonly Dictionary<string, int> srcSeq = new Dictionary<string, int>();
         readonly Dictionary<string, PeerRow> specStreams = new Dictionary<string, PeerRow>();
 
@@ -678,6 +724,7 @@ namespace ForNet
                         return 1;
                     }
                     if (!isMpHello) return 0;
+                    if (pidPolicyHold) return -3;
                     var used = new HashSet<int>();
                     foreach (var kv in mp)
                         if ((now0 - kv.Value.LastRx).TotalSeconds <= lostSec) used.Add(kv.Value.Pid);
@@ -690,9 +737,18 @@ namespace ForNet
                     // 网状（extraUsed 带着在场成员和我自己）= used 就是全部人；旧路径房主自己是 1 号不在 mp 里，补 1
                     int people = used.Count + (extraUsed == null && !used.Contains(1) ? 1 : 0);
                     if (people >= cap) return -1;
-                    for (int i = 2; i <= cap; i++)
-                        if (!used.Contains(i)) { pid = i; break; }
-                    if (pid == 0 && !used.Contains(1) && (extraUsed == null || extraUsed.Count > 0)) pid = 1;     // 网状里 1 号只在真的空着时补（extraUsed 带着在场成员和我自己）
+                    if (pidEpoch.Length > 0)
+                    {
+                        foreach (int id in used) pidHighWater = Math.Max(pidHighWater, id);
+                        if (pidHighWater >= 64) return -2;
+                        pid = ++pidHighWater;
+                    }
+                    else
+                    {
+                        for (int i = 2; i <= cap; i++)
+                            if (!used.Contains(i)) { pid = i; break; }
+                        if (pid == 0 && !used.Contains(1) && (extraUsed == null || extraUsed.Count > 0)) pid = 1;
+                    }
                     if (pid == 0) return -1;
                     var stale = new List<object>();
                     foreach (var kv in mp)
