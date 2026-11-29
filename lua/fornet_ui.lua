@@ -341,8 +341,12 @@ local getP1PC = ctx.getP1PC or function() return nil end
 -- 只认能点的按钮（act，忙碌时 act 被摘掉、留 off）；说明行 / 菜单入口（"…"）不动；item.col 写了的按写的。
 local END_BTN = { "^结束", "^退出", "^断开", "^离开", "^解散", "^中止", "^取消.*对局",
                   "^END ", "^DISCONNECT", "^LEAVE ", "^QUIT", "^EXIT" }
+-- §463（用户 11-29）：和默认不同的设置（item.changed = true）字变金色，一眼看出改过哪些
+local COL_GOLD = ctx.COL_GOLD or { R = 255, G = 200, B = 50, A = 255 }
 local function itemCol(it)
-    if it.col or not (it.act or it.off) then return it.col end
+    if it.col then return it.col end
+    if it.changed then return COL_GOLD end
+    if not (it.act or it.off) then return nil end
     local s = it.label or ""
     for i = 1, #END_BTN do if s:find(END_BTN[i]) then return COL_RED end end
     return nil
@@ -1672,7 +1676,8 @@ local function netuiItems(lb, tn)
     local function page(p) return function() NETUI.page = p; NETUI.sel = 1 end end
     -- 每页底下：通用对局规则…（原"房间设置…"，11-18 用户改名）在 系统设置… 上面
     local function settingsBtns()
-        items[#items + 1] = { label = T("通用对局规则…", "GENERAL MATCH RULES..."), act = page("room") }
+        local rc = NETUI.roomChanged and NETUI.roomChanged(lb)       -- §463 有和默认（盟主规则）不同的 → 金色
+        items[#items + 1] = { label = T("通用对局规则…", "GENERAL MATCH RULES..."), act = page("room"), changed = rc or nil }
         items[#items + 1] = { label = T("系统设置…", "SYSTEM SETTINGS..."), act = page("settings") }
     end
     for _, h in ipairs(U.pollHooks) do pcall(h, lb) end     -- 原来只在没被前面的页截走时跑（X1 ST.ext.poll）；现在每次都跑
