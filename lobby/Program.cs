@@ -2147,8 +2147,9 @@ namespace ForNet
                             case "tl": v = "180"; break;
                             case "dif": v = "3"; break;
                             case "rdyto": v = "10"; break;
-                            case "accban": v = "AnimMovement,BreakRegen,HealthResistance,MagicWeapon,SwitchEndure"; break;
-                            case "wpnban": case "edgeban": v = "-"; break;
+                            case "accban": v = "BreakRegen,HealthResistance,MagicWeapon,SwitchEndure"; break;
+                            case "wpnban": v = "-"; break;
+                            case "edgeban": v = "KuYeSiZhuChuan,CuiXinPiPa,CaoOuSiXian,JianKeZhaoJiLing"; break;
                             case "swk": if (!hostRules.TryGetValue("bal", out v)) v = "0"; break;     // 11-16 主机旧版没发 swk=：按它的武器平衡（旧版跟着 bal 走）
                             default: v = "0"; break;
                         }
