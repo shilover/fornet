@@ -4085,7 +4085,10 @@ namespace ForNet
             var gp = GamePipe.For(dir);
             if (gp != null && gp.Connected)
             {
-                foreach (var t in gp.TakeCmds()) RunCmd(Kv.Parse(t), true);     // 按顺序全部执行（以前只看最新一条，同一帧的前一条会丢）
+                // 按顺序全部执行（以前只看最新一条，同一帧的前一条会丢）。12-02：连点"房间人数"/ 来回切玩法时同一批里有十几条
+                // mptag / mpsize / mpai，只执行每种最后一条（CoalesceCmds），整批执行完再 Tick 一次（以前每条后各 Tick 一次）
+                var batch = CoalesceCmds(gp.TakeCmds());
+                for (int i = 0; i < batch.Count; i++) RunCmd(batch[i], true, i == batch.Count - 1);
             }
             if (gp == null || cmdFileDirty)
             {
@@ -4095,7 +4098,30 @@ namespace ForNet
             }
         }
 
-        void RunCmd(Dictionary<string, string> d, bool fromPipe)
+        // 12-02：只表达"现在的设置是多少"的命令，一批里同一种只留最后一条（位置也按最后一条）。会换会话 / 方式的命令（stop、host、join…）
+        // 当分界：分界两边各合各的，不跨过去（stop 之前的 mptag 不能挪到 stop 之后的新房间里）
+        static readonly HashSet<string> CoalesceKeep = new HashSet<string> { "mptag", "mpsize", "mpai" };
+        internal static List<Dictionary<string, string>> CoalesceCmds(List<string> raw)
+        {
+            var all = new List<Dictionary<string, string>>();
+            foreach (var t in raw) { var d = Kv.Parse(t); if (d != null) all.Add(d); }
+            var drop = new bool[all.Count];
+            var seen = new HashSet<string>();
+            for (int i = all.Count - 1; i >= 0; i--)
+            {
+                string c;
+                if (!all[i].TryGetValue("cmd", out c)) continue;
+                if (CoalesceKeep.Contains(c)) { if (!seen.Add(c)) drop[i] = true; }
+                else if (c != "duel" && c != "duelset" && c != "aiload") seen.Clear();     // 分界：会话 / 方式变了
+            }
+            var r = new List<Dictionary<string, string>>();
+            int dropped = 0;
+            for (int i = 0; i < all.Count; i++) { if (drop[i]) dropped++; else r.Add(all[i]); }
+            if (dropped > 0) NetLog.W("面板命令合并：这批 " + all.Count + " 条，重复的房间设置去掉 " + dropped + " 条（每种只执行最后一条）");
+            return r;
+        }
+
+        void RunCmd(Dictionary<string, string> d, bool fromPipe, bool tick = true)
         {
             string id, cmd, v;
             if (!d.TryGetValue("id", out id) || id == (fromPipe ? lastPipeCmd : lastCmd)) return;
@@ -4406,7 +4432,7 @@ namespace ForNet
                     Activate();
                     break;
             }
-            Tick();
+            if (tick) Tick();
         }
 
         // 0.34 富状态 / 好友列表只在玩家开了"显示 " + Bridge.Svc + " 好友"且没隐身时才允许（桥命令 R），下线标志 L1 / L2 时一律关
@@ -5262,7 +5288,39 @@ namespace ForNet
 
         // 只读网卡列表，不做主机名解析（Python 版用 getaddrinfo(主机名)，在有些网络环境下要卡好几秒）。
         // 排序：有默认网关的真实网卡 → Tailscale / ZeroTier → 其他 → VMware / Hyper-V 这类虚拟网卡（发给朋友没用）
+        // 12-02：以前每次都现查全部网卡，Tick（每 0.5 秒 + 每条命令后）里 MyAddr / WriteLobby 一共查 4 遍，一遍约 90 ms（有 VMware 网卡的机器），
+        // 局域网方式下联机程序线程几乎被占满，面板命令一条要 1.5–3 秒，连点十几下后"断开"排在最后 20 多秒才执行。
+        // 改成缓存，系统报"网卡地址变了"（NetworkChange 事件）才重查；挂不上事件就退回 30 秒重查一次
+        static List<KeyValuePair<int, string[]>> ipRowsCache;
+        static volatile bool ipRowsDirty = true;
+        static int ipWatch;     // 0 = 还没挂事件，1 = 挂上了，-1 = 挂不上（退回定时）
+        static DateTime ipRowsAt = DateTime.MinValue;
+        static readonly object ipRowsLock = new object();
         static List<KeyValuePair<int, string[]>> IpRows()
+        {
+            lock (ipRowsLock)
+            {
+                if (ipWatch == 0)
+                {
+                    try
+                    {
+                        NetworkChange.NetworkAddressChanged += delegate { ipRowsDirty = true; };
+                        NetworkChange.NetworkAvailabilityChanged += delegate { ipRowsDirty = true; };
+                        ipWatch = 1;
+                    }
+                    catch (Exception) { ipWatch = -1; }
+                }
+                bool stale = ipRowsDirty || ipRowsCache == null || (ipWatch != 1 && (DateTime.UtcNow - ipRowsAt).TotalSeconds > 30);
+                if (stale)
+                {
+                    ipRowsDirty = false;
+                    ipRowsCache = IpRowsScan();
+                    ipRowsAt = DateTime.UtcNow;
+                }
+                return new List<KeyValuePair<int, string[]>>(ipRowsCache);
+            }
+        }
+        static List<KeyValuePair<int, string[]>> IpRowsScan()
         {
             var rows = new List<KeyValuePair<int, string[]>>();
             var ov6 = NetBind.V6 ? CachedV6() : null;
