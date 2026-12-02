@@ -789,8 +789,15 @@ local function guiButton(size, halign)
         s:SetHorizontalAlignment(halign)
         s:SetVerticalAlignment(2)
     end)
-    -- 12-02 面板固定宽度后，比面板宽的行折行（不再撑宽面板）；只对左对齐的行按钮，标签 / 关闭这种居中的短按钮不动
-    if halign == 1 then pcall(function() tb:SetAutoWrapText(true) end) end
+    -- 12-02 面板固定宽度后，比面板宽的行折行（不再撑宽面板）；只对左对齐的行按钮，标签 / 关闭这种居中的短按钮不动。
+    -- 文字在按钮里必须撑满整行（槽位水平 0 = Fill）：左对齐时文字只拿到自己的期望宽度，折行宽度跟着变窄，
+    -- 第一次上线就成了一行两三个字（用户截图）。撑满后文字本身默认左对齐，看起来和原来一样
+    if halign == 1 then
+        pcall(function()
+            s:SetHorizontalAlignment(0)
+            tb:SetAutoWrapText(true)
+        end)
+    end
     return { b = b, tb = tb, s = s }
 end
 
