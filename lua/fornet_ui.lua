@@ -742,6 +742,8 @@ local GUI_ROWS = 17           -- 各页底下多了"房间设置…"一行，16 
 -- （11-15 房间列表页 1000、每行截到 ROOM_CLIP 字的规矩不变）
 local GUI_W = 1000
 local GUI_W_ROOMS = GUI_W
+-- 行按钮（22 号字）一行最多放这么多半角再折行：11-15 实测 640 宽约 46 半角 → 1000 宽约 72，留点余量
+local GUI_WRAP = 68
 U.GUI_W, U.GUI_W_ROOMS = GUI_W, GUI_W_ROOMS
 local BG_ROW = { R = 0.10, G = 0.10, B = 0.12, A = 0.92 }
 local BG_HOVER = { R = 0.24, G = 0.24, B = 0.28, A = 0.95 }
@@ -789,23 +791,36 @@ local function guiButton(size, halign)
         s:SetHorizontalAlignment(halign)
         s:SetVerticalAlignment(2)
     end)
-    -- 12-02 面板固定宽度后，比面板宽的行折行（不再撑宽面板）；只对左对齐的行按钮，标签 / 关闭这种居中的短按钮不动。
-    -- 文字在按钮里必须撑满整行（槽位水平 0 = Fill）：左对齐时文字只拿到自己的期望宽度，折行宽度跟着变窄，
-    -- 第一次上线就成了一行两三个字（用户截图）。撑满后文字本身默认左对齐，看起来和原来一样
-    if halign == 1 then
-        pcall(function()
-            s:SetHorizontalAlignment(0)
-            tb:SetAutoWrapText(true)
-        end)
-    end
-    return { b = b, tb = tb, s = s }
+    -- 12-02 面板固定宽度后，比面板宽的行要折行。UMG 的 AutoWrapText 不可靠（两次上线都折成一行两三个字，
+    -- 切标签页后按上一页的宽度折），不用它；左对齐的行按钮由 guiLabel 按半角宽度自己插换行（GUI_WRAP）
+    return { b = b, tb = tb, s = s, wrap = halign == 1 and GUI_WRAP or nil }
 end
 
 -- 下面三个只在值变了时才调引擎
+-- 12-02 按半角宽度 w 插换行（中文算 2，优先在逗号 / 空格后折）；原有的换行保留
+local function guiWrap(s, w)
+    local out_ = {}
+    for ln in (s .. "\n"):gmatch("(.-)\n") do
+        local line = ln
+        while true do
+            local n, brk = upnpFit(line, w)
+            if n >= #line then out_[#out_ + 1] = line; break end
+            local cut = brk or n
+            if cut <= 0 then out_[#out_ + 1] = line; break end
+            out_[#out_ + 1] = line:sub(1, cut)
+            line = line:sub(cut + 1):gsub("^ +", "")
+            if line == "" then break end
+        end
+    end
+    return table.concat(out_, "\n")
+end
+U.guiWrap = guiWrap
+
 local function guiLabel(p, s, col)
     local key = string.format("%s|%d,%d,%d", s, col.R, col.G, col.B)
     if p.key == key then return end
     p.key = key
+    if p.wrap then s = guiWrap(s, p.wrap) end
     p.tb:SetText(FText(s))
     p.tb:SetColorAndOpacity(umgColor(col))
 end
@@ -890,8 +905,7 @@ local function guiBuild()
         hs:SetVerticalAlignment(2)
         GUI.close = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.close.b)
-        GUI.status = { tb = guiText(20, COL_GRAY) }
-        pcall(function() GUI.status.tb:SetAutoWrapText(true) end)     -- 12-02 固定宽度：状态行太长折行
+        GUI.status = { tb = guiText(20, COL_GRAY), wrap = GUI_WRAP + 6 }     -- 12-02 固定宽度：状态行太长折行（20 号字放得多一点）
         add(GUI.status.tb, 8)
         GUI.tabBox = { b = guiNew("HorizontalBox") }
         add(GUI.tabBox.b, 12)
