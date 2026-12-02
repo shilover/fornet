@@ -924,24 +924,28 @@ local function guiBuild()
             add(GUI.rows[i].b, i == 1 and 12 or 4)
         end
         -- v0.20.1 房间列表页底下的翻页栏：上一页 / 第 p/P 页 / 下一页 …… 返回
-        GUI.navBox = { b = guiNew("HorizontalBox") }
+        -- 12-02 面板固定 1000 宽后，一行放不下六个按钮（翻到面板外面，用户截图）→ 分两行：
+        -- 上行 进入方式 / 筛选，下行 上一页 / 第 p/P 页 / 下一页 …… 返回。GUI.navBox 是包住两行的竖框，显隐照旧一起管
+        GUI.navBox = { b = guiNew("VerticalBox") }
         add(GUI.navBox.b, 12)
+        local navTop, navBot = guiNew("HorizontalBox"), guiNew("HorizontalBox")
+        GUI.navBox.b:AddChildToVerticalBox(navTop)
+        GUI.navBox.b:AddChildToVerticalBox(navBot):SetPadding({ Left = 0, Top = 8, Right = 0, Bottom = 0 })
         GUI.prev, GUI.next, GUI.back = guiButton(20, 2), guiButton(20, 2), guiButton(20, 2)
         GUI.filter = guiButton(20, 2)
         GUI.enterMode = guiButton(20, 2)     -- 11-18 房间列表：进入方式（上场 / 只观战），小按钮放翻页栏
         GUI.pageNo = { tb = guiText(20, COL_WHITE) }
-        GUI.navBox.b:AddChildToHorizontalBox(GUI.prev.b)
-        local ps = GUI.navBox.b:AddChildToHorizontalBox(GUI.pageNo.tb)
+        local es = navTop:AddChildToHorizontalBox(GUI.enterMode.b)
+        es:SetPadding({ Left = 0, Top = 0, Right = 12, Bottom = 0 })
+        navTop:AddChildToHorizontalBox(GUI.filter.b)
+        navBot:AddChildToHorizontalBox(GUI.prev.b)
+        local ps = navBot:AddChildToHorizontalBox(GUI.pageNo.tb)
         ps:SetPadding({ Left = 16, Top = 0, Right = 16, Bottom = 0 })
         ps:SetVerticalAlignment(2)
-        GUI.navBox.b:AddChildToHorizontalBox(GUI.next.b)
+        navBot:AddChildToHorizontalBox(GUI.next.b)
         local gap = guiNew("Spacer")
-        GUI.navBox.b:AddChildToHorizontalBox(gap):SetSize({ SizeRule = 1, Value = 1.0 })   -- 把"返回"推到最右
-        local es = GUI.navBox.b:AddChildToHorizontalBox(GUI.enterMode.b)
-        es:SetPadding({ Left = 0, Top = 0, Right = 12, Bottom = 0 })
-        local fs = GUI.navBox.b:AddChildToHorizontalBox(GUI.filter.b)
-        fs:SetPadding({ Left = 0, Top = 0, Right = 12, Bottom = 0 })
-        GUI.navBox.b:AddChildToHorizontalBox(GUI.back.b)
+        navBot:AddChildToHorizontalBox(gap):SetSize({ SizeRule = 1, Value = 1.0 })   -- 把"返回"推到最右
+        navBot:AddChildToHorizontalBox(GUI.back.b)
         GUI.eb = guiNew("EditableTextBox")
         ebStyle(GUI.eb)
         add(GUI.eb, 14)
