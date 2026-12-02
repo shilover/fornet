@@ -327,4 +327,77 @@ namespace ForNet
         void SendSecond(byte[] sealedPacket);
         bool NoOut { get; set; }                // 转发时不把第一位的包直接交给游戏（Session 加上来源再交）
     }
+
+    // 12-02 大包分片：完整状态包 2.4–2.6 KB，超过一个 UDP 包，靠 IP 层分片；不少 IPv6 / 校园网线路直接丢分片的 UDP，
+    // 结果省流小包能到、每 2 秒一个的完整包一个都到不了，收方一直"尚未拼成完整包"、看不到任何人（12-02 观战实例）。
+    // 发方（只对握手里说过 mfr=1 的对端）把大包切成 "<P>FRG|编号|第几片|共几片" + 换行 + 内容，每片单独签名；收方在验签后拼回原包
+    static class FragOut
+    {
+        public const int Bytes = 1000;      // 每片内容上限（IPv6 最小 MTU 1280 − 头 48 − 签名头 ~90 − 分片头 ~30，留余量）
+        static int next = new Random().Next(1, int.MaxValue / 2);
+
+        // 按 UTF-8 字节切，不切断一个字符；不用分片（够小）返回 null
+        public static List<string> Split(string body, int max)
+        {
+            if (body == null || Kv.Utf8.GetByteCount(body) <= max) return null;
+            var chunks = new List<string>();
+            int start = 0, bytes = 0;
+            for (int i = 0; i < body.Length; )
+            {
+                int n = char.IsHighSurrogate(body[i]) && i + 1 < body.Length ? 2 : 1;
+                int b = n == 2 ? 4 : (body[i] < 0x80 ? 1 : body[i] < 0x800 ? 2 : 3);
+                if (bytes + b > max && i > start) { chunks.Add(body.Substring(start, i - start)); start = i; bytes = 0; }
+                bytes += b; i += n;
+            }
+            if (start < body.Length) chunks.Add(body.Substring(start));
+            int id = System.Threading.Interlocked.Increment(ref next);
+            var res = new List<string>(chunks.Count);
+            for (int k = 0; k < chunks.Count; k++)
+                res.Add(WireTag.P + "FRG|" + id + "|" + k + "|" + chunks.Count + "\n" + chunks[k]);
+            return res;
+        }
+    }
+
+    sealed class FragIn
+    {
+        sealed class Entry { public string[] Parts; public int Got; public DateTime At; }
+        readonly Dictionary<string, Entry> pending = new Dictionary<string, Entry>();
+        public long Joined, Expired;
+        const int MaxPending = 64;
+        const double KeepSec = 3.0;
+
+        // 不是分片 → 原样；分片 → 记下，拼齐了返回原包，没齐返回 null
+        public string Take(string s)
+        {
+            if (s == null || !s.StartsWith(WireTag.P + "FRG|", StringComparison.Ordinal)) return s;
+            int nl = s.IndexOf('\n');
+            if (nl < 0) return null;
+            var head = s.Substring(0, nl).Split('|');
+            int idx, cnt;
+            if (head.Length < 4 || !int.TryParse(head[2], out idx) || !int.TryParse(head[3], out cnt) || cnt < 1 || cnt > 64 || idx < 0 || idx >= cnt) return null;
+            string key = head[1] + "/" + cnt;
+            var now = DateTime.UtcNow;
+            lock (pending)
+            {
+                Entry e;
+                if (!pending.TryGetValue(key, out e))
+                {
+                    if (pending.Count >= MaxPending)
+                    {
+                        var old = new List<string>();
+                        foreach (var kv in pending) if ((now - kv.Value.At).TotalSeconds > KeepSec) old.Add(kv.Key);
+                        foreach (var k in old) { pending.Remove(k); Expired++; }
+                        if (pending.Count >= MaxPending) return null;
+                    }
+                    e = new Entry { Parts = new string[cnt], At = now };
+                    pending[key] = e;
+                }
+                if (e.Parts[idx] == null) { e.Parts[idx] = s.Substring(nl + 1); e.Got++; }
+                if (e.Got < cnt) return null;
+                pending.Remove(key);
+                Joined++;
+                return string.Concat(e.Parts);
+            }
+        }
+    }
 }

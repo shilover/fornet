@@ -55,6 +55,7 @@ namespace ForNet
         public bool DirectVerified;      // 收到对方带正确口令的 4NMPHELLO
         public volatile bool MdzOk;      // 对方会拼全互连省流包（它的状态包 / 握手 / 探测里带 mdz=1）
         public volatile bool MdaOk;      // 对方还会拼房主代发的 AI 省流包（带 mda=1；只有 没有 的版本不会）
+        public volatile bool FragOk;     // 12-02 对方会拼分片的大包（握手 / 探测里带 mfr=1）：给它的大包切成 1000 字节一片
         public volatile bool HostMdz;    // 房主在名单里担保它会拼（对决观众只经房主、不发状态包时只能靠这个）
         public bool Hidden;              // 对方开了"隐藏我的 IP"：房主不把它的地址介绍给别人，和它之间只经房主转发
         public bool IsAi;                // 本机房主托管的多人 AI（不发握手/ping，不超时）
@@ -757,8 +758,39 @@ namespace ForNet
                 return;
             }
             if (SendRaw == null) return;
-            try { SendRaw(handle, Seal(body)); } catch (Exception) { }
+            try
+            {
+                // 12-02 大包分片：只对说过 mfr=1 的对端切（旧版不会拼，照旧整包发）
+                if (!TestNoFrag && body.Length > 600 && Kv.Utf8.GetByteCount(body) > FragOut.Bytes)
+                {
+                    MpPeerState fp = ByHandle(handle);
+                    if (fp != null && fp.FragOk)
+                    {
+                        var parts = FragOut.Split(body, FragOut.Bytes);
+                        if (parts != null)
+                        {
+                            if (!fragLogged) { fragLogged = true; NetLog.W("多人：状态包超过 " + FragOut.Bytes + " 字节，对 " + fp.Pid + " 号等会拼的对端分片发送（" + parts.Count + " 片）"); }
+                            FragTx++;
+                            foreach (var x in parts) SendRawT(handle, Seal(x));
+                            return;
+                        }
+                    }
+                }
+                SendRawT(handle, Seal(body));
+            }
+            catch (Exception) { }
         }
+        // 测试：<前缀>TEST_MAXUDP=N 模拟丢分片的线路（超过 N 字节的 UDP 包直接丢）；<前缀>TEST_NOFRAG=1 = 不分片（旧行为）
+        public static readonly int TestMaxUdp = ParseInt(WireTag.Env("TEST_MAXUDP"));
+        public static readonly bool TestNoFrag = WireTag.Env("TEST_NOFRAG") == "1";
+        static int ParseInt(string v) { int n; return int.TryParse(v, out n) ? n : 0; }
+        void SendRawT(object handle, byte[] b)
+        {
+            if (TestMaxUdp > 0 && b.Length > TestMaxUdp && !(handle is uint)) return;
+            SendRaw(handle, b);
+        }
+        bool fragLogged;
+        public long FragTx;
 
         string StripSrc(string body)
         {
@@ -1732,7 +1764,7 @@ namespace ForNet
                 Log(L.T("多人网状：握手口令不对，忽略 ", "Mesh: hello token mismatch, ignored ") + pid);
                 return;
             }
-            if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true;
+            if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true; if (d.ContainsKey("mfr")) p.FragOk = true;
             // 双栈：房主可能把 A 按 IPv4 介绍给 B、把 B 按 IPv6 介绍给 A。握手来源和记着的地址不是同一族时不换
             // （换了两边会对调，最后都往对方不认的地址发，状态包全被丢），只记成"也认这个地址"。同一族照旧换（NAT 换了端口靠这个）
             var fe = from as IPEndPoint;
@@ -1760,7 +1792,7 @@ namespace ForNet
             if (p.Handle == null || string.IsNullOrEmpty(p.Token) || MyPid <= 0) return;
             if (Blocked(MyPid, p.Pid)) return;
             p.LastHelloAt = now;
-            TrySend(p.Handle, WireTag.P + "MPHELLO\npid=" + MyPid + "\ntoken=" + p.Token + "\nmdz=1\nmda=1\n");     // 我会拼省流包
+            TrySend(p.Handle, WireTag.P + "MPHELLO\npid=" + MyPid + "\ntoken=" + p.Token + "\nmdz=1\nmda=1\nmfr=1\n");     // 我会拼省流包
         }
 
         // ---- 另一个地址族（IPv4 ↔ IPv6）的候选线：。
@@ -1828,12 +1860,12 @@ namespace ForNet
             if (!p.AltVerified && (now - p.LastAltHelloAt).TotalSeconds >= 2.0)
             {
                 p.LastAltHelloAt = now;
-                TrySend(ae, WireTag.P + "MPHELLO\npid=" + MyPid + "\ntoken=" + p.Token + "\nmdz=1\nmda=1\n");     // 我会拼省流包
+                TrySend(ae, WireTag.P + "MPHELLO\npid=" + MyPid + "\ntoken=" + p.Token + "\nmdz=1\nmda=1\nmfr=1\n");     // 我会拼省流包
             }
             if ((now - p.LastAltPingAt).TotalSeconds >= PingEvery)
             {
                 p.LastAltPingAt = now;
-                TrySend(ae, WireTag.P + "MPPING\nt=" + (long)(Link.UnixNow() * 1000) + "\nalt=1\nmdz=1\nmda=1\n");
+                TrySend(ae, WireTag.P + "MPPING\nt=" + (long)(Link.UnixNow() * 1000) + "\nalt=1\nmdz=1\nmda=1\nmfr=1\n");
             }
             if (p.AltRtt >= 0 && (now - p.LastAltRx).TotalSeconds > 2.5) p.AltRtt = -1;
             if ((now - p.LastAltPickAt).TotalSeconds < 1.0) return;
@@ -1881,7 +1913,7 @@ namespace ForNet
             DateTime now = DateTime.UtcNow;
             if (p != null)
             {
-                if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true;
+                if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true; if (d.ContainsKey("mfr")) p.FragOk = true;
                 if (IsBuHandle(p, from)) p.LastBuRx = now;
                 else if (IsAltOnly(p, from)) p.LastAltRx = now;     // 另一条线的探测不算当前这条
                 else p.LastDirectRx = now;
@@ -1898,7 +1930,7 @@ namespace ForNet
             }
             if (p != null && !IsBuHandle(p, from) && Blocked(p.Pid, MyPid)) return;
             double myHage = HostRxAge(now);
-            TrySend(from, WireTag.P + "MPPONG\nt=" + t + "\nhage=" + Kv.F(myHage, "0.0") + "\nmdz=1\nmda=1\n");
+            TrySend(from, WireTag.P + "MPPONG\nt=" + t + "\nhage=" + Kv.F(myHage, "0.0") + "\nmdz=1\nmda=1\nmfr=1\n");
         }
 
         void OnPong(object from, string s)
@@ -1908,7 +1940,7 @@ namespace ForNet
             if (Blocked(p.Pid, MyPid)) return;
             var d = Kv.Parse(s);
             DateTime now = DateTime.UtcNow;
-            if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true;
+            if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true; if (d.ContainsKey("mfr")) p.FragOk = true;
             if (IsAltOnly(p, from))      // 另一条线的往返
             {
                 string ta;
@@ -2201,7 +2233,7 @@ namespace ForNet
                     {
                         p.PingRid++;
                         long t = (long)(Link.UnixNow() * 1000);
-                        TrySend(p.SendHandle, WireTag.P + "MPPING\nt=" + t + "\nrid=" + p.PingRid + "\nhage=" + Kv.F(curHostAge, "0.0") + "\nmdz=1\nmda=1\n");
+                        TrySend(p.SendHandle, WireTag.P + "MPPING\nt=" + t + "\nrid=" + p.PingRid + "\nhage=" + Kv.F(curHostAge, "0.0") + "\nmdz=1\nmda=1\nmfr=1\n");
                         p.DirectSentWin++; p.DirectSentAll++;
                     }
                     else

@@ -116,7 +116,8 @@ namespace ForNet
             // 先把对战省流包拼回完整包（Transport.cs DzIn），再过拉黑检查：省流包不带 uid= 这类不变的字段，
             // 先检查的话被拉黑的人后面的省流包会漏过去（test_blacklist 抓到的）
             // "对方会不会拼"不在这里算（这时还不知道是不是对手发来的）：各连接方式认定是对手的状态包后调 DzSeenText
-            var body = Dz.Take(VerifyRaw(d, off, len, reply), null);
+            // 12-02：分片（<P>FRG|）先拼回原包（每片已单独验签），没拼齐返回 null = 先不交出去
+            var body = Dz.Take(Frag.Take(VerifyRaw(d, off, len, reply)), null);
             var g = Gate;
             if (body != null && g != null && g(body)) { Deny(reply); return null; }
             return body;
@@ -124,6 +125,7 @@ namespace ForNet
 
         // 对战省流：收到的拼回（每个发送方一份），对方会不会拼（dzv=1）、主机的设置（dzh=，-1 = 没说 / 旧版主机）
         public readonly DzIn Dz = new DzIn();
+        public readonly FragIn Frag = new FragIn();     // 12-02 大包分片拼回（Transport.cs FragOut / FragIn）
         public volatile bool PeerDz;
         public volatile int PeerDzHost = -1;
         public readonly string DzKey = Guid.NewGuid().ToString("N").Substring(0, 6);
