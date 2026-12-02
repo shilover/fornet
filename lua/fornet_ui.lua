@@ -737,9 +737,11 @@ end
 -- ---- v0.20.0 鼠标面板（原 main.lua 段）
 local GUI_Z = 460            -- 比屏幕文字（450）高
 local GUI_ROWS = 17           -- 各页底下多了"房间设置…"一行，16 → 17；房间设置单独一页后最多 11 项，回到 16； 曾 16 项 / 18；v0.27.6 设置页已有 12 项，留两行余量；v0.27.21 13 项（感谢名单），14 → 15； 14 项（服务器中转），15 → 16
-local GUI_W = 640            -- 面板最小宽度（Slate 单位）
--- 11-15 用户："房间列表界面宽度也加宽一些，不然有些人名字长后面很多都看不到了"：房间列表页面板最小宽 1000、每行截到 ROOM_CLIP 字（原来 640 / 40）
-local GUI_W_ROOMS = 1000
+-- 12-02 用户"每个标签页的宽度也不同，统一规格"：所有页同一个固定宽度（最小 = 最大 = 1000，Slate 单位）。
+-- 以前普通页只设最小 640、房间列表页 1000，长说明行会把面板撑宽 → 各标签页宽度不一样；现在超长的行在面板里折行（guiButton 开自动折行）
+-- （11-15 房间列表页 1000、每行截到 ROOM_CLIP 字的规矩不变）
+local GUI_W = 1000
+local GUI_W_ROOMS = GUI_W
 U.GUI_W, U.GUI_W_ROOMS = GUI_W, GUI_W_ROOMS
 local BG_ROW = { R = 0.10, G = 0.10, B = 0.12, A = 0.92 }
 local BG_HOVER = { R = 0.24, G = 0.24, B = 0.28, A = 0.95 }
@@ -787,6 +789,8 @@ local function guiButton(size, halign)
         s:SetHorizontalAlignment(halign)
         s:SetVerticalAlignment(2)
     end)
+    -- 12-02 面板固定宽度后，比面板宽的行折行（不再撑宽面板）；只对左对齐的行按钮，标签 / 关闭这种居中的短按钮不动
+    if halign == 1 then pcall(function() tb:SetAutoWrapText(true) end) end
     return { b = b, tb = tb, s = s }
 end
 
@@ -860,7 +864,8 @@ local function guiBuild()
         sl:SetAutoSize(true)
         local size = guiNew("SizeBox")
         size:SetMinDesiredWidth(GUI_W)
-        GUI.size, GUI.sizeW = size, GUI_W     -- 房间列表页换宽（main.lua 的 guiShow）
+        pcall(function() size:SetMaxDesiredWidth(GUI_W) end)     -- 12-02 固定宽度：长行不再把面板撑宽
+        GUI.size, GUI.sizeW = size, GUI_W     -- main.lua 的 guiShow 按页换宽（现在各页一样）
         win:SetContent(size)
         local vb = guiNew("VerticalBox")
         size:SetContent(vb)
@@ -879,6 +884,7 @@ local function guiBuild()
         GUI.close = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.close.b)
         GUI.status = { tb = guiText(20, COL_GRAY) }
+        pcall(function() GUI.status.tb:SetAutoWrapText(true) end)     -- 12-02 固定宽度：状态行太长折行
         add(GUI.status.tb, 8)
         GUI.tabBox = { b = guiNew("HorizontalBox") }
         add(GUI.tabBox.b, 12)
