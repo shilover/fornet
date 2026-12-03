@@ -105,8 +105,9 @@ end
 -- 做法（18:15 实机原型验证）：用引擎的空 UserWidget 类 Create，它的 WidgetTree 里放一个 CanvasPanel 当根，
 -- 每行按需加 TextBlock（标签 / 值 / 居中整句三个），AddToViewport。默认字体 Roboto 缺的中文字形 Slate 会自动回退，中文能显示。
 -- 任何一步失败就退回旧的 TextRender（HUD.failed），不影响对局
-local HUD = { w = nil, cv = nil, rows = {}, side = {}, failed = false }
+local HUD = { w = nil, cv = nil, rows = {}, side = {}, corner = {}, failed = false }
 local SIDE_X, SIDE_Y, SIDE_PAD = 1.0, 0.16, 28     -- 右侧栏：屏幕右边、从高度 16% 往下排，离右边 28 像素
+local CORNER_Y = 0.74      -- 12-03 右下栏（玩家列表等，行标 corner）：最后一行的底边在屏幕高度 74%，往上排（下面留给游戏的药格 / 武器栏）
 local HUD_PX = 34          -- 字号倍数 1.0 对应的像素
 local HUD_Y = 0.30         -- 整块文字的中心在屏幕高度的这个比例处
 local HUD_Z = 450          -- 视口层级（游戏自己的 HUD 在下面）
@@ -123,7 +124,7 @@ local function umgRoot()
         if okV and inVp then return HUD.cv end
     end
     -- 换地图后旧的界面会被引擎回收：重建
-    HUD.w, HUD.cv, HUD.rows, HUD.side = nil, nil, {}, {}
+    HUD.w, HUD.cv, HUD.rows, HUD.side, HUD.corner = nil, nil, {}, {}, {}
     local okP, pc = pcall(getP1PC)
     if not (okP and valid(pc)) then return nil end
     local ok, err = pcall(function()
@@ -194,13 +195,27 @@ local function umgHud(rows)
     end
     local ok, err = pcall(function()
         -- （11-14 实测）：常驻信息（计分板、剩余时间、对决排队……）标 side 的放屏幕右侧一栏，中间只留一次性提示
-        local side = {}
+        local side, corner = {}, {}
         if rows then
             local mid = {}
             for _, r in ipairs(rows) do
-                if r.side then side[#side + 1] = r else mid[#mid + 1] = r end
+                if r.corner then corner[#corner + 1] = r elseif r.side then side[#side + 1] = r else mid[#mid + 1] = r end
             end
             rows = mid
+        end
+        -- 12-03 右下栏：从下往上排（先算总高，最后一行贴着 CORNER_Y）
+        local nc = math.min(#corner, HUD_ROWS)
+        for i = #HUD.corner + 1, nc do HUD.corner[i] = umgPiece(cv, 1.0, SIDE_X, CORNER_Y) end
+        local ch, ctot = {}, 0.0
+        for i = 1, nc do ch[i] = HUD_PX * (corner[i].size or 1.0) * 1.3; ctot = ctot + ch[i] + (i > 1 and HUD_PX * 0.1 or 0) end
+        local cy = -ctot
+        for i, pc in ipairs(HUD.corner) do
+            local r = i <= nc and corner[i] or nil
+            local size = r and (r.size or 1.0) or 1.0
+            local txt = r and (r.c or ((r.l or "") .. " " .. (r.v or ""))) or nil
+            if r then cy = cy + (i > 1 and HUD_PX * 0.1 or 0) end
+            umgSet(pc, txt, r and (r.col or COL_WHITE) or COL_WHITE, size, r and (cy + ch[i] / 2) or 0.0, -SIDE_PAD)
+            if r then cy = cy + ch[i] end
         end
         local ns = math.min(#side, HUD_ROWS)
         for i = #HUD.side + 1, ns do HUD.side[i] = umgPiece(cv, 1.0, SIDE_X, SIDE_Y) end
