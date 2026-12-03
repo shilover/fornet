@@ -238,7 +238,14 @@ return function(ctx)
     -- 适配层给：PROF.setTop(分项名列表)、PROF.online（联机中）、PROF.frozen（切图冻结中）、PROF.tag（日志前缀）；要包哪些函数也由适配层决定
 local PROF = { on = true, acc = {}, at = nil, frames = 0, worst = 0, last = nil, REPORT_SEC = 10, IDLE_SEC = 60,
          TOP = {}, isTop = {}, fcur = 0, fmax = 0, fn = 0, fsum = 0,
-         fk = {}, SPIKE_MS = 25, SPIKE_LOGS = 30, spikeLogs = 0 }
+         fk = {}, SPIKE_MS = 25, SPIKE_LOGS = 30, spikeLogs = 0,
+         fno = 0,                                              -- 帧号（一直累加，玩法拿来判断"这一帧已经做过什么"）
+         -- 12-03 慢帧统计：真实帧间隔超过 33 / 50 / 100 ms 的帧，每 SLOW_SEC 秒一行，写这些帧里模组花了多少、花在哪
+         SLOW_SEC = 30, SLOW_MS = { 33, 50, 100 }, slow = nil }
+-- 子项：只记进"这一帧的分项"（慢帧 / 尖峰时写出来），不进分项合计、不算模组总数（外层已经算过）
+function PROF.note(k, ms)
+    if ms and ms > 0 then PROF.fk[k] = (PROF.fk[k] or 0) + ms end
+end
 function PROF.setTop(list)     -- 哪几个分项加起来算"模组这一帧一共花了多少"（单帧尖峰）；由适配层给
     PROF.TOP, PROF.isTop = list, {}
     for _, k in ipairs(list) do PROF.isTop[k] = true end
@@ -266,10 +273,12 @@ C.PROF = PROF
 function PROF.frame()
     if PROF.frozen() then PROF.at = nil; return end      -- 切图冻结中：重新开始数（frozen 由适配层给）
     local c = os.clock()
+    PROF.fno = PROF.fno + 1
     if not PROF.at then PROF.at, PROF.last, PROF.frames, PROF.worst, PROF.acc = c, c, 0, 0, {}; return end
     PROF.frames = PROF.frames + 1
     local f = PROF.fcur
     PROF.fcur = 0
+    PROF.slowFrame(c, (c - PROF.last) * 1000, f)
     -- 单帧尖峰：模组这一帧花了 SPIKE_MS 以上，写出这一帧的分项（每次加载最多 SPIKE_LOGS 条）
     if f >= PROF.SPIKE_MS and PROF.spikeLogs < PROF.SPIKE_LOGS then
         PROF.spikeLogs = PROF.spikeLogs + 1
@@ -304,6 +313,57 @@ function PROF.frame()
     PROF.acc, PROF.at, PROF.frames, PROF.worst, PROF.fmax, PROF.fn, PROF.fsum = {}, c, 0, 0, 0, 0, 0
     out("[耗时] %s 帧率 %.1f（最长一帧 %.0f ms）；模组占游戏线程 %.1f ms/秒，单帧平均 %.1f ms、最多 %.1f ms；分项 ms/秒（有嵌套）：%s",
         online and "联机中" or "未联机", fps, worst, total / el, fAvg, fMax, table.concat(parts, "，"))
+end
+
+-- 12-03 慢帧：fk 里是上一次数帧到这次之间模组做的事，正好落在这一帧间隔里
+function PROF.slowFrame(c, gap, f)
+    local S = PROF.slow
+    if not S then S = { at = c, n = 0, b = {}, mod = 0, modMax = 0, modHalf = 0, items = {}, worst = {}, worstMod = {} }; PROF.slow = S end
+    if gap >= PROF.SLOW_MS[1] then
+        S.n = S.n + 1
+        for i, ms in ipairs(PROF.SLOW_MS) do if gap >= ms then S.b[i] = (S.b[i] or 0) + 1 end end
+        S.mod = S.mod + f
+        if f > S.modMax then S.modMax = f end
+        if f >= gap * 0.5 then S.modHalf = S.modHalf + 1 end
+        local top = {}
+        for k, v in pairs(PROF.fk) do
+            S.items[k] = (S.items[k] or 0) + v
+            if v >= 1 then top[#top + 1] = { k, v } end
+        end
+        table.sort(top, function(x, y) return x[2] > y[2] end)
+        local txt
+        local function keep(w, key, v)      -- 留 key 最大的 3 帧
+            if #w >= 3 and v <= w[#w][key] then return end
+            if not txt then
+                local ps = {}
+                for i = 1, math.min(3, #top) do ps[#ps + 1] = string.format("%s %.0f", top[i][1], top[i][2]) end
+                txt = table.concat(ps, "，")
+            end
+            w[#w + 1] = { gap = gap, f = f, txt = txt }
+            table.sort(w, function(x, y) return x[key] > y[key] end)
+            if #w > 3 then w[4] = nil end
+        end
+        keep(S.worst, "gap", gap)
+        keep(S.worstMod, "f", f)
+    end
+    local el = c - S.at
+    if el < PROF.SLOW_SEC then return end
+    PROF.slow = nil
+    if S.n == 0 and not PROF.online() then return end
+    local its = {}
+    for k, v in pairs(S.items) do if v >= 1 then its[#its + 1] = { k, v } end end
+    table.sort(its, function(x, y) return x[2] > y[2] end)
+    local ps = {}
+    for i = 1, math.min(8, #its) do ps[#ps + 1] = string.format("%s %.0f", its[i][1], its[i][2]) end
+    local function fmt(list)
+        local ws = {}
+        for _, w in ipairs(list) do ws[#ws + 1] = string.format("%.0f ms（模组 %.0f%s）", w.gap, w.f, w.txt ~= "" and ("：" .. w.txt) or "") end
+        return #ws > 0 and table.concat(ws, "；") or "无"
+    end
+    out("[耗时] 慢帧（%.0f 秒）：超过 %d ms 的 %d 帧、%d ms 的 %d 帧、%d ms 的 %d 帧；这些帧里模组平均 %.1f ms、最多 %.0f ms，模组占一半以上的 %d 帧（其余 %d 帧主要是游戏自己）；慢帧里模组分项合计 ms（有嵌套）：%s；最慢几帧：%s；模组花得最多的几帧：%s",
+        el, PROF.SLOW_MS[1], S.b[1] or 0, PROF.SLOW_MS[2], S.b[2] or 0, PROF.SLOW_MS[3], S.b[3] or 0,
+        S.n > 0 and S.mod / S.n or 0, S.modMax, S.modHalf, S.n - S.modHalf,
+        #ps > 0 and table.concat(ps, "，") or "无", fmt(S.worst), fmt(S.worstMod))
 end
 
 -- 每帧数帧（单独一个循环，不碰每帧输入循环）
