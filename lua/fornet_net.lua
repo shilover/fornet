@@ -104,15 +104,16 @@ function REL.write()
     fileWrite(REL.fOut, table.concat(t, "\n") .. "\n")
 end
 
-function REL.readIn()
+function REL.readIn(afterBoot, afterId)
     local t = fileReadKV(REL.fIn)
     if not (t and t["end"]) then return nil end
+    local floor = afterBoot == (t.b or "") and afterId or 0
     local ids = {}
     for k in pairs(t) do
         local n = tonumber(k:match("^d(%d+)$") or "")
-        if n then ids[#ids + 1] = n end
+        if n and n > floor then ids[#ids + 1] = n end
     end
-    table.sort(ids)
+    if #ids > 1 then table.sort(ids) end
     return t, ids
 end
 
@@ -128,13 +129,17 @@ function REL.send(kind, data)
     local line = (kind .. " " .. tostring(data or "")):gsub("[\r\n]", " ")
     REL.out[#REL.out + 1] = { id = REL.lid, data = line }
     while #REL.out > REL.maxOut do table.remove(REL.out, 1) end   -- 联机程序没在收（没开 / 旧版）：只留最近的
-    REL.write()
+    -- 同一个收到的事件可能同步发出多个回包。处理完用 poll 的确认写入一起提交。
+    if not REL.inHandler or #REL.out >= REL.maxOut then REL.write() end
     out("可靠事件 → #%d %s", REL.lid, line)
 end
 
 -- 每帧：收对方的事件（按交付号顺序，各处理一次），删掉联机程序已经收下的
 function REL.poll()
-    local t, ids = REL.readIn()
+    local profile = ctx.profile
+    local started = profile and os.clock()
+    local t, ids = REL.readIn(REL.gb, REL.got)
+    if profile then profile("·可靠·读取", started) end
     if not t then return end
     local changed = false
     local newLink = false
@@ -152,7 +157,12 @@ function REL.poll()
             REL.n = REL.n + 1
             out("可靠事件 ← #%d %s%s", n, line, fn and "" or "（不认识，忽略）")
             if fn then
+                local begun = profile and os.clock()
+                local previous = REL.inHandler
+                REL.inHandler = true
                 local ok, err = pcall(fn, rest)
+                REL.inHandler = previous
+                if profile then profile("·可靠·处理 " .. kind, begun) end
                 if not ok then out("!! 可靠事件 %s 处理出错：%s", tostring(kind), tostring(err)) end
             end
         end
@@ -161,7 +171,11 @@ function REL.poll()
         local took = tonumber(t.took) or 0
         while #REL.out > 0 and REL.out[1].id <= took do table.remove(REL.out, 1); changed = true end
     end
-    if changed then REL.write() end
+    if changed then
+        local begun = profile and os.clock()
+        REL.write()
+        if profile then profile("·可靠·写回", begun) end
+    end
 end
 
 -- 导出（main.lua 取别名；名字和搬之前一样）
