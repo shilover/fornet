@@ -934,10 +934,12 @@ local function guiBuild()
         GUI.prev, GUI.next, GUI.back = guiButton(20, 2), guiButton(20, 2), guiButton(20, 2)
         GUI.filter = guiButton(20, 2)
         GUI.enterMode = guiButton(20, 2)     -- 11-18 房间列表：进入方式（上场 / 只观战），小按钮放翻页栏
+        GUI.quick = guiButton(20, 2)         -- 12-06 房间列表：快捷入口显示 / 隐藏（nav = "quick" 的行），放在筛选右边，不占房间行
         GUI.pageNo = { tb = guiText(20, COL_WHITE) }
         local es = navTop:AddChildToHorizontalBox(GUI.enterMode.b)
         es:SetPadding({ Left = 0, Top = 0, Right = 12, Bottom = 0 })
         navTop:AddChildToHorizontalBox(GUI.filter.b)
+        navTop:AddChildToHorizontalBox(GUI.quick.b):SetPadding({ Left = 12, Top = 0, Right = 0, Bottom = 0 })
         navBot:AddChildToHorizontalBox(GUI.prev.b)
         local ps = navBot:AddChildToHorizontalBox(GUI.pageNo.tb)
         ps:SetPadding({ Left = 16, Top = 0, Right = 16, Bottom = 0 })
