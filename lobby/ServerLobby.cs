@@ -337,9 +337,9 @@ namespace ForNet
         class MpPunch { public string Sid; public IPEndPoint Pub, Local, Alt; public DateTime Until; }
         readonly Dictionary<string, MpPunch> mpPunches = new Dictionary<string, MpPunch>();
         public Action<int, string> OnMpState { get; set; }
-        public void UpdateMpTag(string m, string tm, string st)
+        public void UpdateMpTag(string m, string tm, string st, string x = null)
         {
-            MpTag = "m=" + (m ?? "elim") + ";tm=" + (tm ?? "0") + ";st=" + (st ?? "idle");
+            MpTag = Session.BuildMpTag(m, tm, st, x);
             if (host) lastReg = DateTime.MinValue;
         }
 

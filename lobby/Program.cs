@@ -1241,6 +1241,23 @@ namespace ForNet
             }
             return false;
         }
+        // 房间标签（m / tm / st + 可选 x = 玩法自己的附加说明，如里武林 合作 / 无限时 / 难度；12-06 快捷入口按它认房间）。
+        // x 只留字母数字和 ._-，最多 24 个字：标签走 ; = | 分隔，服务器 / 旧客户端不认识的键照旧原样转发、忽略
+        internal static string BuildMpTag(string m, string tm, string st, string x)
+        {
+            string tag = "m=" + (m ?? "elim") + ";tm=" + (tm ?? "0") + ";st=" + (st ?? "idle");
+            if (!string.IsNullOrEmpty(x))
+            {
+                var sb = new StringBuilder();
+                foreach (char ch in x)
+                {
+                    if (sb.Length >= 24) break;
+                    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-') sb.Append(ch);
+                }
+                if (sb.Length > 0) tag += ";x=" + sb;
+            }
+            return tag;
+        }
         internal static string UpdateTagState(string tag, string st)
         {
             var sb = new StringBuilder();
@@ -4187,15 +4204,16 @@ namespace ForNet
                     break;
                 case "mptag":
                     {
-                        string m, tm, st;
+                        string m, tm, st, x;
                         d.TryGetValue("m", out m);
                         d.TryGetValue("tm", out tm);
                         d.TryGetValue("st", out st);
-                        currentMpTag = "m=" + (m ?? "elim") + ";tm=" + (tm ?? "0") + ";st=" + (st ?? "idle");
+                        d.TryGetValue("x", out x);
+                        currentMpTag = Session.BuildMpTag(m, tm, st, x);
                         if (session != null)
                         {
                             session.SyncMpTag(currentMpTag);
-                            if (session.T is ServerLink) ((ServerLink)session.T).UpdateMpTag(m, tm, st);
+                            if (session.T is ServerLink) ((ServerLink)session.T).UpdateMpTag(m, tm, st, x);
                         }
                     }
                     break;
@@ -5644,13 +5662,14 @@ namespace ForNet
                         {
                             if (c == "mptag")
                             {
-                                string m, tm, st;
+                                string m, tm, st, x;
                                 cmdd.TryGetValue("m", out m);
                                 cmdd.TryGetValue("tm", out tm);
                                 cmdd.TryGetValue("st", out st);
-                                s.SyncMpTag("m=" + (m ?? "elim") + ";tm=" + (tm ?? "0") + ";st=" + (st ?? "idle"));
+                                cmdd.TryGetValue("x", out x);
+                                s.SyncMpTag(Session.BuildMpTag(m, tm, st, x));
                                 var sl = s.T as ServerLink;
-                                if (sl != null) sl.UpdateMpTag(m, tm, st);
+                                if (sl != null) sl.UpdateMpTag(m, tm, st, x);
                             }
                             else if (c == "duel" || c == "duelset" || c == "duelphase" || c == "duellat")
                             {
