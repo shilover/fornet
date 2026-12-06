@@ -266,6 +266,7 @@ function PROF.wrap(k, fn)
     end
 end
 PROF.online = function() return false end
+PROF.label = nil      -- 适配层可给：label(online) → 行首写什么（不给就"联机中 / 未联机"）；只改字，不改多久写一行
 PROF.frozen = function() return false end
 PROF.tag = ctx.tag or "[fornet] "
 C.PROF = PROF
@@ -312,7 +313,7 @@ function PROF.frame()
     local fAvg, fMax = PROF.fn > 0 and PROF.fsum / PROF.fn or 0, PROF.fmax
     PROF.acc, PROF.at, PROF.frames, PROF.worst, PROF.fmax, PROF.fn, PROF.fsum = {}, c, 0, 0, 0, 0, 0
     out("[耗时] %s 帧率 %.1f（最长一帧 %.0f ms）；模组占游戏线程 %.1f ms/秒，单帧平均 %.1f ms、最多 %.1f ms；分项 ms/秒（有嵌套）：%s",
-        online and "联机中" or "未联机", fps, worst, total / el, fAvg, fMax, table.concat(parts, "，"))
+        (PROF.label and PROF.label(online)) or (online and "联机中" or "未联机"), fps, worst, total / el, fAvg, fMax, table.concat(parts, "，"))
 end
 
 -- 12-03 慢帧：fk 里是上一次数帧到这次之间模组做的事，正好落在这一帧间隔里
