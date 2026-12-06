@@ -958,8 +958,17 @@ local function guiBuild()
         GUI.ok, GUI.cancel = guiButton(20, 2), guiButton(20, 2)
         GUI.editBox.b:AddChildToHorizontalBox(GUI.ok.b)
         GUI.editBox.b:AddChildToHorizontalBox(GUI.cancel.b):SetPadding({ Left = 8, Top = 0, Right = 0, Bottom = 0 })
+        -- 12-06 底栏：左边提示，右下角版本号（GUI.ver，宿主填文字；不填就空着）
+        local foot = guiNew("HorizontalBox")
+        add(foot, 14)
         GUI.hint = { tb = guiText(16, COL_LABEL) }
-        add(GUI.hint.tb, 14)
+        local fh = foot:AddChildToHorizontalBox(GUI.hint.tb)
+        fh:SetSize({ SizeRule = 1, Value = 1.0 })
+        fh:SetVerticalAlignment(2)
+        GUI.ver = { tb = guiText(16, COL_GRAY) }
+        local fv = foot:AddChildToHorizontalBox(GUI.ver.tb)
+        fv:SetPadding({ Left = 12, Top = 0, Right = 0, Bottom = 0 })
+        fv:SetVerticalAlignment(2)
         GUI.w:AddToViewport(GUI_Z)
         GUI.pc, GUI.gen = pc, ST.mapLoads
     end)
