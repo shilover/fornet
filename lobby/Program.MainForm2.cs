@@ -427,7 +427,7 @@ namespace ForNet
             isMp = false;
             if (string.IsNullOrEmpty(raw)) return "k=1v1";
             var parts = raw.Trim().Split(';');
-            string cur = "1", max = "4", k = "mp", m = "elim", tm = "0", st = "idle", ai = "";
+            string cur = "1", max = "4", k = "mp", m = "elim", tm = "0", st = "idle", ai = "", x = "";
             if (parts.Length > 0 && parts[0].IndexOf('/') >= 0)
             {
                 var slash = parts[0].Split('/');
@@ -441,10 +441,11 @@ namespace ForNet
                 else if (p.StartsWith("tm=")) tm = p.Substring(3);
                 else if (p.StartsWith("st=")) st = p.Substring(3);
                 else if (p.StartsWith("ai=")) ai = p.Substring(3);     // 房主报的 AI 个数（对局外不算人数），面板显示"+ AI N"
+                else if (p.StartsWith("x=")) x = System.Text.RegularExpressions.Regex.Replace(p.Substring(2), "[^A-Za-z0-9._-]", "");     // 12-09 玩法附加说明（里武林 合作 / 无限时 / 难度），快捷入口按它认房间；以前这里丢了，快捷入口"在玩"一直 0
             }
             int maxInt;
             isMp = int.TryParse(max, out maxInt) && maxInt >= 2;
-            return string.Format("k={0};n={1};max={2};m={3};tm={4};st={5}", k, cur, max, m, tm, st) + (ai.Length > 0 ? ";ai=" + ai : "");
+            return string.Format("k={0};n={1};max={2};m={3};tm={4};st={5}", k, cur, max, m, tm, st) + (ai.Length > 0 ? ";ai=" + ai : "") + (x.Length > 0 ? ";x=" + x : "");
         }
 
         void BuildCands()
