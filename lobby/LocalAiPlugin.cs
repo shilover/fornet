@@ -130,6 +130,8 @@ namespace ForNet
         internal static readonly Dictionary<int, Action<int, string>> MpStates = new Dictionary<int, Action<int, string>>();
         static readonly Dictionary<string, string> pending = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        static T Get<T>(IntPtr p) where T : class { return p == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<T>(p); }
+
         public static ILocalAiImpl TryLoad(string path, out string why)
         {
             if (string.IsNullOrEmpty(path)) { why = "none"; return null; }
@@ -140,33 +142,29 @@ namespace ForNet
                 var h = LoadLibraryW(path);
                 if (h == IntPtr.Zero) { why = "plugin-failed:" + file + " LoadLibrary " + Marshal.GetLastWin32Error(); return null; }
                 string missing = null;
-                Func<string, Type, Delegate> get = (name, t) =>
-                {
-                    var p = GetProcAddress(h, name);
-                    if (p == IntPtr.Zero) { if (missing == null) missing = name; return null; }
-                    return Marshal.GetDelegateForFunctionPointer(p, t);
-                };
-                var init = (InitFn)get("fnai_init", typeof(InitFn));
-                levelCount = (IntFn)get("fnai_level_count", typeof(IntFn));
-                str = (StrFn)get("fnai_str", typeof(StrFn));
-                loadNew = (IntFn)get("fnai_load_new", typeof(IntFn));
-                loadClone = (IdFn)get("fnai_load_clone", typeof(IdFn));
-                loadFree = (IdVoidFn)get("fnai_load_free", typeof(IdVoidFn));
-                loadGet = (LoadGetFn)get("fnai_load_get", typeof(LoadGetFn));
-                loadSet = (LoadSetFn)get("fnai_load_set", typeof(LoadSetFn));
-                loadCfg = (LoadSetFn)get("fnai_load_cfg", typeof(LoadSetFn));
-                aiCreate = (AiCreateFn)get("fnai_ai_create", typeof(AiCreateFn));
-                mpCreate = (MpCreateFn)get("fnai_mp_create", typeof(MpCreateFn));
-                setLevel = (IdIntFn)get("fnai_set_level", typeof(IdIntFn));
-                setLoad = (IdIntFn)get("fnai_set_load", typeof(IdIntFn));
-                logOn = (IdVoidFn)get("fnai_log_on", typeof(IdVoidFn));
-                mpStateOn = (IdVoidFn)get("fnai_mp_state_on", typeof(IdVoidFn));
-                start = (IdVoidFn)get("fnai_start", typeof(IdVoidFn));
-                stop = (IdVoidFn)get("fnai_stop", typeof(IdVoidFn));
-                free = (IdVoidFn)get("fnai_free", typeof(IdVoidFn));
-                mpFeed = (MpFeedFn)get("fnai_mp_feed", typeof(MpFeedFn));
-                mpRemove = (IdIntFn)get("fnai_mp_remove", typeof(IdIntFn));
-                mpMeta = (MpMetaFn)get("fnai_mp_meta", typeof(MpMetaFn));
+                // NativeAOT（游戏里的 fornet_lobby.dll）只能用泛型版 GetDelegateForFunctionPointer<T>（同 Ext.cs），非泛型版运行时可能没有封送代码
+                Func<string, IntPtr> addr = name => { var p = GetProcAddress(h, name); if (p == IntPtr.Zero && missing == null) missing = name; return p; };
+                var init = Get<InitFn>(addr("fnai_init"));
+                levelCount = Get<IntFn>(addr("fnai_level_count"));
+                str = Get<StrFn>(addr("fnai_str"));
+                loadNew = Get<IntFn>(addr("fnai_load_new"));
+                loadClone = Get<IdFn>(addr("fnai_load_clone"));
+                loadFree = Get<IdVoidFn>(addr("fnai_load_free"));
+                loadGet = Get<LoadGetFn>(addr("fnai_load_get"));
+                loadSet = Get<LoadSetFn>(addr("fnai_load_set"));
+                loadCfg = Get<LoadSetFn>(addr("fnai_load_cfg"));
+                aiCreate = Get<AiCreateFn>(addr("fnai_ai_create"));
+                mpCreate = Get<MpCreateFn>(addr("fnai_mp_create"));
+                setLevel = Get<IdIntFn>(addr("fnai_set_level"));
+                setLoad = Get<IdIntFn>(addr("fnai_set_load"));
+                logOn = Get<IdVoidFn>(addr("fnai_log_on"));
+                mpStateOn = Get<IdVoidFn>(addr("fnai_mp_state_on"));
+                start = Get<IdVoidFn>(addr("fnai_start"));
+                stop = Get<IdVoidFn>(addr("fnai_stop"));
+                free = Get<IdVoidFn>(addr("fnai_free"));
+                mpFeed = Get<MpFeedFn>(addr("fnai_mp_feed"));
+                mpRemove = Get<IdIntFn>(addr("fnai_mp_remove"));
+                mpMeta = Get<MpMetaFn>(addr("fnai_mp_meta"));
                 if (missing != null) { why = "plugin-failed:" + file + " 缺导出 " + missing; return null; }
 
                 logCb = OnLog; takeCb = OnTake; setCb = OnSet; mpCb = OnMpState; langCb = OnLang;
