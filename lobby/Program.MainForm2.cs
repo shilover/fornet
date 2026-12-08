@@ -422,6 +422,14 @@ namespace ForNet
         }
 
         // 可加入目标：开房的平台好友 / 局域网房间 → 剪贴板里的地址 → 最近连过的 → Tailscale 在线节点
+        // 只留字母数字和 ._-（和 Session.BuildMpTag 一样）；不用 Regex：AOT 会多带 50 KB 正则引擎
+        static string TagSafe(string v)
+        {
+            var sb = new StringBuilder(v.Length);
+            foreach (char ch in v)
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-') sb.Append(ch);
+            return sb.ToString();
+        }
         static string ParseMpCandTag(string raw, out bool isMp)
         {
             isMp = false;
@@ -441,7 +449,7 @@ namespace ForNet
                 else if (p.StartsWith("tm=")) tm = p.Substring(3);
                 else if (p.StartsWith("st=")) st = p.Substring(3);
                 else if (p.StartsWith("ai=")) ai = p.Substring(3);     // 房主报的 AI 个数（对局外不算人数），面板显示"+ AI N"
-                else if (p.StartsWith("x=")) x = System.Text.RegularExpressions.Regex.Replace(p.Substring(2), "[^A-Za-z0-9._-]", "");     // 12-09 玩法附加说明（里武林 合作 / 无限时 / 难度），快捷入口按它认房间；以前这里丢了，快捷入口"在玩"一直 0
+                else if (p.StartsWith("x=")) x = TagSafe(p.Substring(2));     // 12-09 玩法附加说明（里武林 合作 / 无限时 / 难度），快捷入口按它认房间；以前这里丢了，快捷入口"在玩"一直 0
             }
             int maxInt;
             isMp = int.TryParse(max, out maxInt) && maxInt >= 2;
