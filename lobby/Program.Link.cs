@@ -370,9 +370,12 @@ namespace ForNet
         }
 
         // 主机：这个包是多人玩家的（握手 / 状态包 / 别的控制包）就处理掉，返回 true
+        // 12-08 本地 AI 那条连接（127.0.0.1）：AI 对战时同时开着新版等人的房间，MpCfg.Max 是全局的 ≥ 2，
+        // 不能让 AI 发来的包被当成多人房玩家收走
+        public volatile bool NoMp;
         bool NoteMp(IPEndPoint from, string s)
         {
-            if (MpCfg.Max < 2) return false;
+            if (NoMp || MpCfg.Max < 2) return false;
             bool hello = IsMpHello(s);
             PeerRow p;
             if (hello && mesh != null && mesh.DuelRefuse(from)) { MpRefused++; return true; }     // 对决模式观众已满：回 4NMPREFUSE 带原因

@@ -149,6 +149,7 @@ namespace ForNet
             fSession = Path.Combine(dir, "session.txt");
             T = t ?? new Link(role == "host" ? port : ClientBindPort, peer, Path.Combine(dir, "state_remote.txt"));
             var lk0 = T as Link;
+            if (lk0 != null && mode == "ai") lk0.NoMp = true;     // 12-08 AI 对战不吃多人房设置（等人的房间可能是新版房，MpCfg.Max ≥ 2）
             if (lk0 != null)
             {
                 lk0.OnDeliverPeerEvent = HandlePeerEvent;
@@ -258,7 +259,7 @@ namespace ForNet
             if (lk != null && role == "host") lk.OnMpState = (pid, tagged) => { lock (sendLock) lk.SendMp(Wire.Seal(tagged), pid); };
             var mlink = T as IMpLink;
             MpJoin = mlink != null && role == "client" && MpCfg.Join;
-            if (mlink != null && role == "host" && MpCfg.Max >= 2) mlink.EnableMpMesh(true);      // M3：房主发介绍信、玩家两两直连
+            if (mlink != null && role == "host" && MpCfg.Max >= 2 && mode != "ai") mlink.EnableMpMesh(true);      // M3：房主发介绍信、玩家两两直连
             if (MpJoin) mlink.EnableMpMesh(false);
             if ((mode == "bridge" || T is BridgeLink) && role == "host" && MpCfg.Max >= 2)
             {
@@ -791,7 +792,8 @@ namespace ForNet
                 var sb = new StringBuilder();
                 var players = mh.MpPlayers();
                 foreach (var p in players) sb.Append(p.Key).Append(':').Append(p.Value.Replace(",", " ").Replace(":", " ")).Append(',');
-                return "\nmp=1\nmpid=" + mh.Mesh.MyPid + "\nmpn=" + (players.Count + 1) + "\nmpmax=" + MpCfg.Max + "\nmpl=" + sb.ToString().TrimEnd(',') + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra;
+                return "\nmp=1\nmpid=" + mh.Mesh.MyPid + "\nmpn=" + (players.Count + 1) + "\nmpmax=" + MpCfg.Max + "\nmpl=" + sb.ToString().TrimEnd(',') + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra
+                       + (FromAiWait ? "\naiwait=1" : "");     // 12-08 AI 对战时开的等人房间转正来的：游戏这间房固定按对决
             }
             if (MpJoin) return "\nmp=1\nmpid=" + mh.MyPid + "\nmpn=" + mh.MpSeen + "\nmpmax=0\nmpl=" + mh.MpRoster + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra + (MpCfg.JoinWatch ? "\nmpwatch=1" : "");
             return "";
@@ -868,6 +870,7 @@ namespace ForNet
         public volatile Session SpecRelay;
         // 这个会话是"AI 对战时等人的房间"：房间列表里多一行"观战 AI 对战"（局域网广播第 7 段 / 服务器 REG 第 14 段）
         public volatile bool AiWaiting;
+        public volatile bool FromAiWait;      // 12-08 AI 对战时开的新版等人房间（全互连、对决）：转正后 session.txt 带 aiwait=1
         public void ForwardSpecFrom(string body, string src) { ForwardSpec(body, src); }
 
         readonly PeerTable fallbackPeers = new PeerTable();

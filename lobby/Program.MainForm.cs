@@ -737,7 +737,7 @@ namespace ForNet
             lastLog = DateTime.Now.ToString("HH:mm:ss ") + (backFrom != null ? backFrom + L.T(" 已离开房间，AI 对战已重新开始", " left the room; AI battle restarted")
                       : L.T("AI 对手已就位：两边都按 F1 准备后开打（AI 一直是准备好的）", "AI opponent ready: press F1 to fight (the AI is always ready)"));
             if (cfg.AiRoom && waitSes == null) StartWait();     // 真人离开时房间已经退回等人（CheckBack），不重开
-            else if (waitSes != null) session.SpecRelay = waitSes;     // 退回等人的房间：AI 对打的包照样转给那边的观战者（以前只在 StartWait 里接）
+            else if (waitSes != null && !waitSes.FromAiWait) session.SpecRelay = waitSes;     // 退回等人的房间：AI 对打的包照样转给那边的观战者（以前只在 StartWait 里接；新版等人房间不转，12-08 放弃观战）
             Tick();
             return true;
         }
@@ -772,7 +772,8 @@ namespace ForNet
                 bool always = cfg.BridgeRoom && bridgeUsable && bridgeAgreed && !Program.RankUdp;
                 if (cfg.BridgeRoom && !always)
                     NetLog.W("等人的房间设置是\"一直桥接\"，但" + (!bridgeUsable ? "桥接扩展包没装 / 没启用" : !bridgeAgreed ? "没同意桥接" : "命令行强制 UDP") + "：这间房只走直连");
-                if (always && Bridge.Init())
+                bool mesh = MpCfg.Max >= 2 && mode != "ranked";     // 12-08 新版等人房间：一直桥接也用 ServerLink + Mesh（同 StartSession 的新版房）
+                if (always && Bridge.Init() && !mesh)
                 {
                     var br = new BridgeRoomLink(srv, null, cfg.Name, Path.Combine(d, "state_remote.txt"));
                     br.ServerName = cfg.Server;
@@ -783,13 +784,20 @@ namespace ForNet
                 }
                 else
                 {
-                    if (always) NetLog.W("等人的房间：桥接用不了（" + Bridge.Error + "），这间房只走直连");
+                    if (always && !mesh) NetLog.W("等人的房间：桥接用不了（" + Bridge.Error + "），这间房只走直连");
                     sl = new ServerLink(srv, null, cfg.Port, cfg.Name, Path.Combine(d, "state_remote.txt"), Program.SimNoDirect);
                     sl.AllowRelay = false;     // 0.34 最终方案 3：对局不经服务器中转（以前是 cfg.Relay）
                     sl.ServerName = cfg.Server;
+                    if (mesh) sl.MpTag = currentMpTag;     // 登记时就按新版对决房挂出去
                     if (mode == "ranked") sl.RankPid = Rank.Pid;     // REG 第 9 段 = 1：排位房间，等人时也挂在排位房间列表里
+                    if (mesh && always)
+                    {
+                        sl.MpAlwaysBridge = true;
+                        if (Bridge.Init() && Bridge.MyId != 0) { sl.FallbackMyId = Bridge.MyId; NetLog.W("等人的房间：新版房一直桥接 准备好了"); }
+                        else { sl.MpAlwaysBridge = false; NetLog.W("等人的房间：新版房一直桥接，但桥接没就绪，这间房只走直连"); }
+                    }
                     // 默认 1 档：直连优先，直连不通时走桥接（桥在、同意过才把自己的桥接 ID 交给服务器）
-                    if (cfg.BridgeMode == 1 && bridgeUsable && bridgeAgreed && Bridge.Init() && Bridge.MyId != 0)
+                    else if (cfg.BridgeMode == 1 && bridgeUsable && bridgeAgreed && Bridge.Init() && Bridge.MyId != 0)
                     {
                         sl.FallbackMyId = Bridge.MyId;
                         sl.BridgeUpOn = cfg.BridgeUp;
@@ -801,6 +809,11 @@ namespace ForNet
             }
             int port = Modes.IsServer(mode) ? cfg.Port : Program.LanPort;
             var ses = new Session("host", mode, t, null, port, cfg.Name, d, doBackup, cfg.Secret);
+            if (MpCfg.Max >= 2 && mode != "ranked")
+            {
+                ses.FromAiWait = true;
+                ses.SyncMpTag(currentMpTag);
+            }
             if (rl != null) rl.MapOf = () => ses.LocalMap;
             else if (sl != null) sl.MapOf = () => ses.LocalMap;
             if (mode == "ranked")     // 和 StartSession 的排位那一支一样：状态包带 rk=、本机 / 对方包的统计交给排位插件
@@ -842,6 +855,17 @@ namespace ForNet
                 Directory.CreateDirectory(wdir);
                 foreach (var f in new[] { "state_local.txt", "state_remote.txt", "session.txt", "rel_in.txt", "rel_out.txt" })
                     try { File.Delete(Path.Combine(wdir, f)); } catch (Exception) { }
+                // 12-08 用户："AI 对战与开新版房间不冲突，有人加进来再正式切换到房间里"：排位以外的等人房间开成新版 1v1 对决房
+                // （全互连），游戏照常和 AI 打、不进房间；有真人拿到编号 → CheckWait 停 AI、转正，游戏这间房固定按对决（aiwait=1）。
+                // 放弃"进房观战主机和 AI 打"。排位还没迁到新版，照旧开旧版 1v1 等人房间
+                if (m == "ranked") MpCfg.Max = 0;
+                else
+                {
+                    if (MpCfg.Max < 2) MpCfg.Max = WaitMpMax;
+                    MpCfg.Join = false;
+                    MpCfg.JoinWatch = false;
+                    currentMpTag = Session.BuildMpTag("duel", "0", "idle", null);
+                }
                 var ses = NewHost(m, wdir);
                 ses.Log = x => { lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("[等人的房间] ", "[Room] ") + x; };
                 ses.LocalMap = session.LocalMap;
@@ -852,7 +876,7 @@ namespace ForNet
                 ses.Start();
                 waitSes = ses;
                 var ais = session;
-                if (ais != null) ais.SpecRelay = ses;     // AI 对打的两路包给等人房间的观战者
+                if (ais != null && !ses.FromAiWait) ais.SpecRelay = ses;     // AI 对打的两路包给等人房间的观战者（旧版等人房间才有）
                 waitMode = m;
                 if (wsl != null && cfg.Upnp) Upnp.MapAsync(cfg.Port);     // 走桥接的房没有 UDP 端口，不用映射
                 lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("同时开着房间等真人（", "Also hosting a room (") + Modes.Name(m)
@@ -890,7 +914,24 @@ namespace ForNet
             var ais = session;
             if (ais != null && ais.SpecRelay == w) ais.SpecRelay = null;
             w.Stop();
+            if (w.FromAiWait && AiRunning) MpCfg.Max = 0;     // 新版等人房间关了：多人房设置还原（AI 对战本身不用它）
             if (Modes.IsServer(waitMode)) Upnp.Unmap();
+        }
+
+        const int WaitMpMax = 4;     // 12-08 新版等人房间（对决）的人数：2 位选手 + 观众；转正后房主游戏按自己的房间设置再改
+        // 新版等人房间里（除了自己）的真人数 / 第一位真人的昵称
+        static int WaitHumans(Session s)
+        {
+            var ml = s != null ? s.T as IMpLink : null;
+            return ml != null && ml.Mesh != null ? ml.Mesh.HumanPeerCount() : 0;
+        }
+        static string WaitHumanNick(Session s)
+        {
+            var ml = s != null ? s.T as IMpLink : null;
+            if (ml == null || ml.Mesh == null) return null;
+            foreach (var p in ml.MpPlayers())     // 没报昵称的显示成"玩家<编号>"：当没有，退回握手里的昵称
+                if (!ml.Mesh.IsAiPid(p.Key) && p.Key != ml.Mesh.MyPid && !string.IsNullOrEmpty(p.Value) && p.Value != "玩家" + p.Key) return p.Value;
+            return null;
         }
 
         // 等人的房间有真人来了（起：状态包或握手都算，PeerSeen）：停掉 AI（两头的连接 + LocalAi），房间转正成正式联机，
@@ -898,8 +939,11 @@ namespace ForNet
         void CheckWait()
         {
             var w = waitSes;
-            if (w == null || !w.PeerSeen) return;
-            var nick = !string.IsNullOrEmpty(w.T.PeerNick) ? w.T.PeerNick : w.Wire.HelloNick;
+            if (w == null) return;
+            // 新版等人房间：有真人拿到编号才算（握手 / 状态包可能是来问路的、拿不到编号的）
+            if (w.FromAiWait ? WaitHumans(w) == 0 : !w.PeerSeen) return;
+            var nick = w.FromAiWait ? WaitHumanNick(w) : null;
+            if (string.IsNullOrEmpty(nick)) nick = !string.IsNullOrEmpty(w.T.PeerNick) ? w.T.PeerNick : w.Wire.HelloNick;
             waitSes = null;
             waitRankPending = false;
             w.AiWaiting = false;     // 转正了，不再是 AI 等人的房间（房间列表也不再标"和 AI 对打中"）
@@ -908,7 +952,11 @@ namespace ForNet
             GamePipe.Remove(Path.Combine(dir, "ai"));     // 同 StopSession：AI 的内存交接不要了
             if (session != null) session.Stop();
             w.Retarget(dir);
-            w.Log = x => { lastLog = DateTime.Now.ToString("HH:mm:ss ") + x; };
+            // 转正后 3 秒内房间自己的杂项日志（"联机省流开了"之类）不盖掉"XXX 加入了你的房间"
+            var keepJoinMsg = DateTime.UtcNow.AddSeconds(w.FromAiWait ? 3 : 0);
+            w.Log = x => { if (DateTime.UtcNow < keepJoinMsg) return; lastLog = DateTime.Now.ToString("HH:mm:ss ") + x; };
+            w.T.Log = w.Log;     // 传输 / 网状的日志在 Start 时接的是"[等人的房间]"那个（12-08 双开前离线测出：转正提示被它盖掉）
+            w.Rel.Log = w.Log;
             session = w;
             fromAi = true;
             realNick = nick;
@@ -933,10 +981,12 @@ namespace ForNet
         {
             var s = session;
             if (!fromAi || s == null || s.Mode == "ai") return;
-            if (s.Connected)
+            // 新版房间：房主一个人在房里也一直有包（自己的状态）→ 看房里还有没有别的真人
+            if (s.FromAiWait ? WaitHumans(s) > 0 : s.Connected)
             {
                 lostSince = DateTime.MinValue;
-                if (!string.IsNullOrEmpty(s.T.PeerNick)) realNick = s.T.PeerNick;
+                var nk = s.FromAiWait ? WaitHumanNick(s) : s.T.PeerNick;
+                if (!string.IsNullOrEmpty(nk)) realNick = nk;
                 return;
             }
             if (lostSince == DateTime.MinValue) { lostSince = DateTime.UtcNow; return; }
@@ -951,9 +1001,18 @@ namespace ForNet
                 var wdir = Path.Combine(dir, "wait");
                 s.Retarget(wdir);
                 s.Log = x => { lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("[等人的房间] ", "[Room] ") + x; };
+                s.T.Log = s.Log;
+                s.Rel.Log = s.Log;
                 waitSes = s;
                 s.AiWaiting = true;      // 退回等人：排队的人又可以直接叫上场
                 waitMode = mode;
+                if (s.FromAiWait)     // 新版等人房间：房间标签退回"对决 · 空闲"（刚才可能停在对局中）
+                {
+                    currentMpTag = Session.BuildMpTag("duel", "0", "idle", null);
+                    s.SyncMpTag(currentMpTag);
+                    var wsl = s.T as ServerLink;
+                    if (wsl != null) wsl.UpdateMpTag("duel", "0", "idle", null);
+                }
             }
             else
             {
