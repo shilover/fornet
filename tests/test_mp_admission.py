@@ -341,10 +341,14 @@ class AdmissionTests(unittest.TestCase):
         transport = (ROOT / "lobby/Transport.cs").read_text(encoding="utf-8-sig")
         self.assertIn("public const bool MidJoin = true;", transport)
         # Network admission does not imply adding the newcomer to a game's match.
+        def read_split(name):     # 大文件按 partial 拆成 <名>.<部分>.cs 时一起读
+            stem = name[:-3]
+            files = [ROOT / "lobby" / name] + sorted((ROOT / "lobby").glob(stem + ".*.cs"))
+            return "\n".join(p.read_text(encoding="utf-8-sig") for p in files)
         for name in ("Program.cs", "ServerLobby.cs", "Bridge.cs"):
-            source = (ROOT / "lobby" / name).read_text(encoding="utf-8-sig")
+            source = read_split(name)
             self.assertIn("!MpCfg.MidJoin", source, name)
-        source = (ROOT / "lobby/ServerLobby.cs").read_text(encoding="utf-8-sig")
+        source = read_split("ServerLobby.cs")
         self.assertIn('chat.StartsWith("@duel:", StringComparison.Ordinal)', source)
         self.assertIn('srvEvent("chatn " + f[3] + "|" + string.Join("|", f, 4, f.Length - 4))', source)
 

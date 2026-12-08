@@ -21,7 +21,7 @@
     <NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS0067;SYSLIB0014</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Program.cs;..\Transport.cs;..\Mesh.cs;..\MeshMp.cs;..\BridgeUp.cs;..\Ext.cs;..\NetExtras.cs;..\ServerLobby.cs;..\RankedApi.cs;..\Reliable.cs;..\LocalAiApi.cs;..\GameInfo.cs;..\GamePipe.cs;..\WireTag.cs" />
+    <Compile Include="..\Program.cs;..\Program.*.cs;..\MeshMp.*.cs;..\ServerLobby.*.cs;..\Transport.cs;..\Mesh.cs;..\MeshMp.cs;..\BridgeUp.cs;..\Ext.cs;..\NetExtras.cs;..\ServerLobby.cs;..\RankedApi.cs;..\Reliable.cs;..\LocalAiApi.cs;..\GameInfo.cs;..\GamePipe.cs;..\WireTag.cs" />
     <Compile Include="..\Headless.cs" />
     <!-- 游戏适配的 C#（本地 AI、游戏名字、线上协议名 WireTag.Configure）。环境变量 FORNET_GAME_CS = 分号分隔的绝对路径；没设就是中性名、不带本地 AI 的基底 -->
     <Compile Include="$(FORNET_GAME_CS)" Condition="'$(FORNET_GAME_CS)' != ''" />
