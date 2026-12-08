@@ -564,7 +564,7 @@ local function parseTg(s)
     return tg
 end
 
-local function roomLabel(kind, label, tg)
+local function roomLabel(kind, label, tg, ranked)
     label = label:gsub("(" .. T("地图 ", "map ") .. ")(%S+)", function(pre, lv)
         local r = MAPGO.PLACES and MAPGO.PLACES.regions[string.lower(lv)]
         return pre .. (r and T(r[1], r[2]) or lv)
@@ -578,13 +578,14 @@ local function roomLabel(kind, label, tg)
     local isMp = tg and (tg.k == "mp" or tg.k == "srv")
     if isMp and tonumber(tg.n) and tonumber(tg.max) and tonumber(tg.n) >= tonumber(tg.max) then full = true end     -- 多人房人数到上限 = 满（busyNoJoin 也这么判），标签跟着写 [已满]
     local mode
-    if not isMp then mode = T("[旧版]", "[CLASSIC]")
+    if not isMp and ranked then mode = nil     -- 12-08 用户：武林盟主房就算还是旧版 1v1，列表上也别写"旧版"
+    elseif not isMp then mode = T("[旧版]", "[CLASSIC]")
     elseif tg.m == "duel" then mode = T("[对决]", "[DUEL]")
     elseif U.ROOM_TAG and U.ROOM_TAG[tg.m] then mode = T(U.ROOM_TAG[tg.m][1], U.ROOM_TAG[tg.m][2])     -- 玩法 mod 自己登记的（U.addRoomTag）
     elseif tg.m == "score" then mode = T("[积分]", "[SCORE]")
     elseif tg.m == nil or tg.m == "" or tg.m == "elim" then mode = T("[淘汰]", "[ELIM]")
     else mode = T("[其他玩法]", "[OTHER]") end     -- 11-24 用户：本机没装的玩法 mod 开的房（如庞镇 royale）以前被兜成 [淘汰]
-    local tags = { mode }
+    local tags = { mode }     -- mode = nil 时就是空表
     if tg and tg.k == "srv" then tags[#tags + 1] = T("[服务器房]", "[SERVER]") end
     if full then tags[#tags + 1] = T("[已满]", "[FULL]") end     -- 满了排在对局中前面：多人房对局中能进，满了才是进不去的原因
     if tg and (tg.st == "fight" or tg.st == "cd") then tags[#tags + 1] = T("[对局中]", "[IN MATCH]") end
@@ -599,7 +600,8 @@ local function roomLabel(kind, label, tg)
         end
         count = count .. "  "
     end
-    return table.concat(tags, " ") .. " " .. count .. label
+    local head = table.concat(tags, " ")
+    return (head ~= "" and head .. " " or "") .. count .. label
 end
 
 -- 能点"加入"的房间：kind = full（已满的房间）、watch（满了、能观战）和 nohost（在玩但没开房的平台好友）列出来但不算"可加入"
@@ -629,7 +631,7 @@ local function netuiTargets(lb)
             local tg = parseTg(lb["tg" .. i])
             local t = { kind = kind, label = label, target = target, tg = tg }
             if kind == "clip" or kind == "recent" then quick[#quick + 1] = t else
-                t.label = roomLabel(kind, label, tg)
+                t.label = roomLabel(kind, label, tg, lb.mode == "ranked")
                 rooms[#rooms + 1] = t
             end
         end
