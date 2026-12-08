@@ -12,7 +12,7 @@ chcp 65001 >nul
 pushd "%~dp0"
 if not defined FORNET_EXE set "FORNET_EXE=FornetLobby"
 set CSC="%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll
-set COMMON=Program.cs Program.*.cs Transport.cs Mesh.cs MeshMp.cs MeshMp.*.cs BridgeUp.cs Ext.cs NetExtras.cs ServerLobby.cs ServerLobby.*.cs RankedApi.cs Reliable.cs LocalAiApi.cs GameInfo.cs GamePipe.cs WireTag.cs
+set COMMON=Program.cs Program.*.cs Transport.cs Mesh.cs MeshMp.cs MeshMp.*.cs BridgeUp.cs Ext.cs NetExtras.cs ServerLobby.cs ServerLobby.*.cs RankedApi.cs Reliable.cs LocalAiApi.cs LocalAiPlugin.cs GameInfo.cs GamePipe.cs WireTag.cs
 rem Ranked play is a plugin; no build variant carries ranked code (`base` = release)
 set GAMECS=
 if defined FORNET_GAME_CS set "GAMECS=%FORNET_GAME_CS:;= %"

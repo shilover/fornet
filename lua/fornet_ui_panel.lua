@@ -557,7 +557,7 @@ local function netuiItems(lb, tn)
     if not lobbyAlive(lb) then
         if not netuiStarting() then
             items[#items + 1] = { label = T("重新启动联机程序", "RESTART THE ONLINE HELPER"),
-                                  act = function()     -- §390：手动重试要真的再试一次 DLL（以前 dllOff 一旦置上，按多少次都只往死路上撞）
+                                  act = function()     -- 手动重试要真的再试一次 DLL（以前 dllOff 一旦置上，按多少次都只往死路上撞）
                                       NETUI.tries, NETUI.dllTries, NETUI.dllOff = 0, 0, nil
                                       netuiLaunch() end }
             -- 说明行：讲真正该怎么办。发布包没有 <退路 exe>（联机程序是游戏里的 fornet_lobby.dll），
@@ -570,7 +570,7 @@ local function netuiItems(lb, tn)
             if exe then hint = T("（还不行：手动打开 " .. md .. "\\" .. LOBBY_EXE .. "）", "(STILL NOT: OPEN " .. md .. "\\" .. LOBBY_EXE .. ")")
             elseif why == "appcontrol" then hint = T("（Windows 拦的：关掉“智能应用控制”后重启游戏）", "(BLOCKED BY WINDOWS: TURN OFF SMART APP CONTROL, THEN RESTART)")
             elseif why == "missing" then hint = T("（从压缩包重新解压 fornet_lobby.dll，杀软里放行）", "(RE-EXTRACT fornet_lobby.dll AND ALLOW IT IN YOUR ANTIVIRUS)")
-            elseif why == "noloadlib" then hint = T("（换影之刃零专用版 UE4SS）", "(USE THE PHANTOM BLADE ZERO UE4SS BUILD)")
+            elseif why == "noloadlib" then hint = T("（换能载 DLL 的 UE4SS 版本）", "(USE A UE4SS BUILD THAT CAN LOAD DLLS)")
             elseif why == "silent" then hint = T("（原因看 " .. md .. "\\net\\lobby_errors.log；重启游戏再试）", "(SEE " .. md .. "\\net\\lobby_errors.log; RESTART AND RETRY)")
             else hint = T("（重启游戏；详情看 logs\\<日期>\\mp_probe.log）", "(RESTART THE GAME; DETAILS IN logs\\<date>\\mp_probe.log)") end
             items[#items + 1] = { label = hint, col = (why == "appcontrol") and COL_RED or nil }
@@ -581,7 +581,7 @@ local function netuiItems(lb, tn)
     local function page(p) return function() NETUI.page = p; NETUI.sel = 1 end end
     -- 每页底下：通用对局规则…（原"房间设置…"，11-18 用户改名）在 系统设置… 上面
     local function settingsBtns()
-        local rc = NETUI.roomChanged and NETUI.roomChanged(lb)       -- §463 有和默认（盟主规则）不同的 → 金色
+        local rc = NETUI.roomChanged and NETUI.roomChanged(lb)       -- 有和默认（排位规则）不同的 → 金色
         items[#items + 1] = { label = T("通用对局规则…", "GENERAL MATCH RULES..."), act = page("room"), changed = rc or nil }
         items[#items + 1] = { label = T("系统设置…", "SYSTEM SETTINGS..."), act = page("settings") }
     end

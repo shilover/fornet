@@ -23,7 +23,7 @@
 // ← 4N|REGOK|<房间号>|<你的公网地址>
 // 主机 → 4N|UNREG|<密钥>
 // 任何 → 4N|LIST ← 4N|ROOMS\n<房间号>\t<名字>\t<地图>\t<已满>\t<所在服务器>\t<排位 0/1>\t<称号>\t<能观战>\t<AI对打>\t<主机标记>\t<对局走桥接>\t<多人信息>\n…（最多 40 个；
-// 所在服务器为空 = 就是这台，否则是别的服务器的 IP:端口，加入要去那台；盟主开的房间排最前；第 12 列 = <cur>/<max>[;<tags>]，1v1 房为空）
+// 所在服务器为空 = 就是这台，否则是别的服务器的 IP:端口，加入要去那台；排位开的房间排最前；第 12 列 = <cur>/<max>[;<tags>]，1v1 房为空）
 // 任何 → 4N|PING ← 4N|PONG|<你的公网地址>
 // 客机 → 4N|JOIN|<房间号>|<局域网地址>[|<客机 pid>|<客机平台账号 ID>] → 客机 4N|PEER|<房间号>|<会话号>|<主机公网>|<主机局域网>
 // → 主机 4N|PEER|<房间号>|<会话号>|<客机公网>|<客机局域网>
@@ -208,7 +208,7 @@ const ROOM_TL = Number.isFinite(ROOM_TL_RAW) ? Math.max(10, ROOM_TL_RAW) : 180;
 const ROOM_PICK_RAW = Number(arg('--pick-range', env('PICK_RANGE') || 5));
 const ROOM_PICK_RANGE = Number.isFinite(ROOM_PICK_RAW) ? Math.max(0, ROOM_PICK_RAW) : 5;
 const ROOM_PROPS = arg('--props', env('PROPS') || 'p1@0,0,0;p2@100,0,0;p3@0,100,0');
-// §408 服务器自己开的房：默认规则跟盟主标准（和客户端 NET.RK_RULES、排位 RULES、C# FormatRoomRules 兜底同一份，改一起改）
+// 服务器自己开的房：默认规则跟排位标准（和客户端 NET.RK_RULES、排位 RULES、C# FormatRoomRules 兜底同一份，改一起改）
 const ROOM_RULES = arg('--room-rules', env('ROOM_RULES')
     || 'bar=2;bo=3;dm=20;ab=0;ctr=1;bal=1;medok=0;npos=1;std=1;cs=0;gcd=1;dgc=0;sycd=1;stg=1;cfgh=0;acc=2;accn=3;accban=BreakRegen,HealthResistance,MagicWeapon,SwitchEndure;wpnban=-;edgeban=KuYeSiZhuChuan,CuiXinPiPa,CaoOuSiXian,JianKeZhaoJiLing;tl=180;ult0=0;sp0=3;resm=0;ultx=200;rdyto=10');
 const newId = (len) => {

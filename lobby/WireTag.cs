@@ -16,7 +16,7 @@ namespace ForNet
         public static string Abi = "fnx_";         // 联机程序插件导出的函数名前缀：<前缀>init / cmd / tick / shutdown
         public static string Pipe = "fornet_bridge_";   // 桥接 DLL 开的命名管道：\\.\pipe\<前缀><游戏进程号>
 
-        static WireTag() { Configure(); }
+        static WireTag() { Configure(); GameInfo.Touch(); }     // 0.5：顺带读适配 manifest（GameInfo 的静态构造），见那边的说明
         static partial void Configure();           // 适配实现；没有实现时编译器整个去掉这次调用
 
         // 0.4.0：运行时由适配 manifest 给（GameInfo.Load 调）；有任何一个认得的键就返回 true

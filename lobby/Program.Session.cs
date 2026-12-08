@@ -978,7 +978,7 @@ namespace ForNet
                     string v;
                     if (!hostRules.TryGetValue(k, out v))
                     {
-                        // §408 主机没发过 / 旧版主机缺的键：按盟主默认（和客户端 NET.RK_RULES、服务器 RULES / ROOM_RULES 同一份，改一起改）
+                        // 主机没发过 / 旧版主机缺的键：按排位默认（和客户端 NET.RK_RULES、服务器 RULES / ROOM_RULES 同一份，改一起改）
                         switch (k)
                         {
                             case "bar": v = "2"; break;

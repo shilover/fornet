@@ -1,7 +1,9 @@
-// F5：本地 AI 对手归游戏适配（11-13 拆分）。基底只留这层接口：
+// F5：本地 AI 对手归游戏适配（11-13 拆分）。基底只留这层接口（0.5 起本文件只有接口，联机程序和 AI 插件两边都编它；
+// 联机程序怎么找到 AI 在 LocalAiPlugin.cs，插件那头的导出在 aiplugin\）：
 // 开 / 停、难度名、装备配置的透传（netcfg 行 / aiload 命令 / lobby.txt 行），出招逻辑一行都不在基底里。
-// 适配把自己的 .cs 编进同一个程序集（build.bat 的 FORNET_GAME_CS / AOT 的 -p:GameCs），在里面实现 partial 方法 Register 给 Impl 赋值；
-// 没编进来时 Impl 是 null：难度列表为空、装备配置没有任何键、开本地 AI 报"这个版本没有本地 AI"。
+// 游戏的 AI 实现下面这几个接口：0.5 起做成插件 DLL（manifest 的 ai_plugin，推荐；联机程序 DLL 对所有游戏是同一个文件），
+// 旧做法编进联机程序（FORNET_GAME_CS + partial 方法 LocalAiSupport.Register）还认一个版本，之后删。
+// 都没有时：难度列表为空、装备配置没有任何键、开本地 AI 报"这个版本没有本地 AI"。
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -54,29 +56,5 @@ namespace ForNet
         ILocalAi Create(string aiDir, int level, IAiLoad load, string backFrom);
         IMpAiBot CreateMp(int pid, string name, int level, IAiLoad load);
         string[] SetupLogPrefixes();                // 开局那几行日志的开头：重开 AI 时先不盖掉"XXX 已离开房间"
-    }
-
-    static partial class LocalAiSupport
-    {
-        public static readonly ILocalAiImpl Impl;
-        static LocalAiSupport() { ILocalAiImpl i = null; Register(ref i); Impl = i; }
-        static partial void Register(ref ILocalAiImpl impl);     // 适配实现；没有实现时编译器整个去掉这次调用
-
-        public static bool Has { get { return Impl != null; } }
-        public static int LevelCount { get { return Impl != null ? Impl.LevelCount : 0; } }
-        public static string LevelName(int i) { return Impl != null ? Impl.LevelName(i) : ""; }
-        public static IAiLoad NewLoad() { return Impl != null ? Impl.NewLoad() : new NoLoad(); }
-        public static IMpAiBot CreateMp(int pid, string name, int level, IAiLoad load) { return Impl != null ? Impl.CreateMp(pid, name, level, load) : null; }
-        public static string[] SetupLogPrefixes() { return Impl != null ? Impl.SetupLogPrefixes() : new string[0]; }
-
-        sealed class NoLoad : IAiLoad
-        {
-            public string[] CmdKeys { get { return new string[0]; } }
-            public bool Set(string cmdKey, string v) { return false; }
-            public bool LoadCfg(string cfgKey, string v) { return false; }
-            public void SaveCfg(StringBuilder sb) { }
-            public void LobbyKv(Action<string, string> kv) { }
-            public IAiLoad Clone() { return this; }
-        }
     }
 }

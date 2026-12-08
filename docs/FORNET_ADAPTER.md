@@ -111,13 +111,48 @@ FMATCH = mk({ out = out, MATCH = MATCH, ... })
 调度在宿主（`FORNET.loop.paced`，和老代码一字不差地搬过去）；每拍做什么、空帧里补发上一拍的包、看门狗诊断（卡在管道里没有）还是适件的。
 看门狗重启主循环时给新的代号，旧循环靠 `alive` 返回假自己退出。没有宿主时（老布局 / 测试）适件走自己原来那份调度。
 
-## 5. 联机程序里的游戏代码（C#）
+## 5. 联机程序里的游戏部分（0.5 起：manifest + 插件，不编进联机程序）
 
-联机程序基底不认识游戏。适件要往里加东西（本地 AI、游戏名、备份存档）就写 C#，编进同一个程序集：
+**原则：联机程序 `fornet_lobby.dll` 对所有游戏是同一个文件。** 游戏不往里编任何代码；游戏要给的东西只有两条路：
+数据写在适配 `manifest.txt` 里，代码做成插件 DLL（C ABI）。4net 缺什么能力，就在 4net 里加一个对任何游戏都讲得通的挂接点。
 
-- 环境变量 `FORNET_GAME_CS` = 分号分隔的 `.cs` 绝对路径；`lobby\build.bat` 和 `lobby\aot\` 工程都读它。
-- **0.4.0 起游戏名 / 进程名 / 版本 / 协议名字 / 存档备份不用编**：写在适配 `manifest.txt`（键见 [USAGE.md 第 4 节](USAGE.md)），联机程序启动时读（`GameInfo.Load`），编好的 DLL 直接能用。下面编译的写法还在、两边都给时编进去的优先。
-- 在自己的 .cs 里实现 partial 方法：`GameInfo.Configure`（`ModName / TitleZh / TitleEn / GameZh / GameEn / ProcessName / BackupSave`）、`LocalAiSupport.Register(ref ILocalAiImpl)`（本地 AI）。没实现就是基底默认值、没有本地 AI。
+### 5.1 manifest 里给联机程序的键（启动时读，`GameInfo.Load`）
+
+| 键 | 作用 |
+|---|---|
+| `mod_name` `process` `game_zh` `game_en` `title_zh` `title_en` `app_version` `ranked_zh` `ranked_long_zh` `ranked_mode_zh` | 名字、进程名、版本号（握手时发给对方）、排位方式的名字 |
+| `wire_server` `wire_peer` `wire_salt` `wire_env` `wire_abi` `wire_pipe` | 线上协议名（见 [USAGE.md 第 4 节](USAGE.md)）：已经有玩家在用某套名字时一个字节都不能改 |
+| `save_dir` `save_file` `save_backup_dir` | 开局前备份存档 |
+| `identity_save_root` `identity_slot` `identity_account` | 本机存档身份 `localstore=`（下面 5.3） |
+| `ai_plugin` | 本地 AI 插件 DLL，相对适配目录（下面 5.2） |
+
+- manifest 在哪：命令行 `--game-manifest <文件或目录>` > 环境变量 `FORNET_GAME_MANIFEST` > 联机程序所在目录的 `games\<名>\manifest.txt`（同 Lua 宿主的选法）。
+  在模组目录外跑联机程序的测试 / 工具用前两种，或者在联机程序旁边摆一份同样的 `games\` 目录。
+- `GameInfo` / `WireTag` 第一次被用到时就读 manifest，所以静态字段里读名字、读 `<wire_env>XXX` 环境变量的地方都拿得到游戏的值。
+- 联机程序在 lobby.txt 报 `gamesrc=`（`manifest:<适配名>` / `default`）和 `aisrc=`（`none` / `plugin:<文件>` / `plugin-failed:<原因>` / `built-in`）。
+  Lua 面板见到 `gamesrc` 不是本适配的 manifest 就拦下开房 / 加入（不然会用中性协议名、和装了这个游戏的人互相不认）。
+- `--print-game <文件>`：把读到的全部值写出来后退出，适配作者核对用。
+
+### 5.2 本地 AI 插件（`ai_plugin=`，ABI 版本 1）
+
+- 游戏实现 `lobby\LocalAiApi.cs` 里的接口（`ILocalAiImpl` / `ILocalAi` / `IMpAiBot` / `IAiLoad`），和 4net 的插件 SDK
+  `lobbyiplugin\AiPluginSdk.cs` + `AiPluginExports.cs` + `lobby\LocalAiApi.cs` 一起编成 NativeAOT 原生 DLL；
+  在自己的代码里实现 partial 方法 `AiPluginEntry.Register(ref ILocalAiImpl)`。
+- 游戏 AI 只经 SDK 拿联机程序的东西：`AiHost.T / Now / Thread / PluginDir / BaseDir`、`AiPipe.For(会话目录)`（取对面最新状态包、交自己的）、`AiKv`。
+- 联机程序用 LoadLibrary 载它，只认 `fnai_*` 导出（`fnai_init / fnai_level_count / fnai_str / fnai_load_* / fnai_ai_create / fnai_mp_create / fnai_set_* / fnai_log_on / fnai_mp_state_on / fnai_start / fnai_stop / fnai_free / fnai_mp_*`），
+  外面包一层实现同一套接口（`lobby\LocalAiPlugin.cs`），Session / 面板看不出区别。ABI 只追加、不改序（`fnai_abi` 报版本）。
+- 插件和联机程序是两个独立映像，不共享托管对象；插件里的线程一律经 `AiHost.Thread`（异常只记日志，不把游戏带崩）。
+
+### 5.3 本机存档身份（`localstore=`）
+
+`identity_save_root` = 存档根目录（相对路径，从 net 目录往上一级一级找）；`identity_slot` = 账号目录里必须有的存档文件；
+`identity_account` = `bridge_id`（账号目录名是纯数字的桥接 ID：桥接就绪时选自己 ID 那个，否则只有一个账号时选它）或 `single`。
+环境变量 `<wire_env>SAVE_ACCOUNT_DIR` 可指定账号目录。结果是哈希，只写本机 session.txt，永远不进任何包。
+
+### 5.4 旧做法（0.6 删除）
+
+编进联机程序：环境变量 `FORNET_GAME_CS` = 分号分隔的 `.cs` 绝对路径，实现 partial 方法 `GameInfo.Configure` / `WireTag.Configure` / `LocalAiSupport.Register`。
+这样编出来的联机程序就不是通用的了；0.5 还认（编进去的优先），下一个版本删掉。
 
 ## 6. 房间控制消息与能力边界（2026-11-22）
 
@@ -129,11 +164,11 @@ FMATCH = mk({ out = out, MATCH = MATCH, ... })
 - `MpMesh.BroadcastState` 可以传递适件构造的状态包；`BroadcastAiState` 只为房主登记的本地机器人编号代发状态，`IMpAiBot` 接收与生成状态正文。这些都不是引擎 Actor 复制接口。基底没有原生 NPC/Boss 的网络实体 ID、生成/销毁复制、行为与动画驱动、权威血量/伤害裁决、死亡/掉落单次结算或中途加入快照。
 - 所以发送 Boss 名字/位置通报不等于共享 Boss，发送血量数值也不等于共享伤害。原生共享敌人需要游戏适件实现上述全部生命周期与权威校验；现有本地机器人不能直接当成任意原生敌人的复制能力。
 
-- 服务器房里哪些聊天算结构化控制信封、拿独立的 control 预算（`--srate-control` / `--sburst-control`），由 `--control-head` / `--control-ops`（`WIRE_DEFAULTS.controlHead / controlOps`）配置；4net 默认空 = 不给任何聊天 control 预算。信封格式属于游戏 / 玩法 mod，游戏的生成服务端填默认值（影之刃零：`tools/gen_pbz_server.py` 填庞镇生存 mod 的 `ry|3`）。
+- 服务器房里哪些聊天算结构化控制信封、拿独立的 control 预算（`--srate-control` / `--sburst-control`），由 `--control-head` / `--control-ops`（`WIRE_DEFAULTS.controlHead / controlOps`）配置；4net 默认空 = 不给任何聊天 control 预算。信封格式属于游戏 / 玩法 mod，游戏的生成服务端填默认值（填它自己玩法 mod 的信封头）。
 - 本机存档身份 `localstore=`（`LocalStorageIdentity`，适件注入 `Resolve`）按需：只有启用着的 mod（`mods\<名>\on.txt`）在 `manifest.txt` 里写 `localstore=1` 时，联机程序才解析并写进 session.txt（`Wanted`，5 秒缓存）；永远不进任何包。
 
 回归测试：`python -X utf8 -I tests/test_mp_admission.py`（只需 Node.js，无游戏或联机程序构建），覆盖真实 UDP 标签透传、中途加入、满员拒绝、服务器控制盖章及伪造拒绝。加参数 `lobby/FornetLobby-base.exe` 可验证编译程序的同批连续控制发送和盖章回包交付，`tests/run_all.py` 默认包含这项。它不证明游戏已经完成新成员初始化或原生敌人同步。
 
 ## 7. 版本
 
-宿主 `0.2.0`（0.1.0 = F6 第一步：找适件 / 交目录；0.2.0 = 第二步：adopt / mods / loop / 接口表检查）。manifest 的 `needsFornet` 按它比；适件只用到第一步的东西就写 0.1.0，用到第二步的（adopt / loop）要么写 0.2.0，要么先判断 `FORNET.adopt` / `FORNET.loop` 在不在。
+宿主 `0.5.0`：联机程序 DLL 对所有游戏是同一个文件（第 5 节）。更早：`0.2.0`（0.1.0 = F6 第一步：找适件 / 交目录；0.2.0 = 第二步：adopt / mods / loop / 接口表检查）。manifest 的 `needsFornet` 按它比；适件只用到第一步的东西就写 0.1.0，用到第二步的（adopt / loop）要么写 0.2.0，要么先判断 `FORNET.adopt` / `FORNET.loop` 在不在。

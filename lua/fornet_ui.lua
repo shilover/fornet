@@ -52,7 +52,7 @@ NETUI.BUSY = {
 for _, c in ipairs({ "name", "port", "upnp", "relay", "server", "secret", "lang", "airoom", "airoommode" }) do
     NETUI.BUSY[c] = { "正在保存", "SAVING" }
 end
--- §452：这些命令重发会让联机程序把刚开的会话关掉重来，短时间内同一条只发一次（netuiCmd）
+-- 这些命令重发会让联机程序把刚开的会话关掉重来，短时间内同一条只发一次（netuiCmd）
 NETUI.DEDUP = { host = true, mphost = true, join = true, mpjoin = true, spectate = true, ai = true }
 NETUI.DEDUP_SEC = 1.0
 local LOBBY_FILE, CMD_FILE = NET_DIR .. "/lobby.txt", NET_DIR .. "/cmd.txt"
@@ -170,13 +170,23 @@ local function netuiCmd(cmd, extra)
     -- 0.34 总原则：开房 / 加入 / AI 房等真人之前，先过一次性同意（CONSENT.gate 没过就翻到确认页，同意后原样重放这条命令）
     local CONSENT = consent()     -- F3b：同意框架由调用方给（main.lua 的全局 CONSENT）
     if CONSENT and CONSENT.gate and not CONSENT.gate(cmd, extra, function() netuiCmd(cmd, extra) end) then return end
-    -- §452：开房 / 加入 / 观战命令 1 秒内同一条只发一次。11-25 22:28:44 面板把一次点击算成两次，连发两个 mpjoin，
+    -- 0.5：联机程序（所有游戏同一个文件）报的 gamesrc= 不是本游戏适配的 manifest = 它没读到适配目录，用的是 4net 中性协议名，
+    -- 和装了这个游戏的玩家、服务器互相不认。开房 / 加入前拦下并说清楚（旧联机程序不报 gamesrc，不拦）
+    local src, want = (NETUI.lobby or {}).gamesrc, FORNET and FORNET.GAME
+    if NETUI.DEDUP[cmd] and src and src ~= "" and want and src ~= "manifest:" .. want then
+        out("!! 联机程序没读到游戏适配的 manifest（gamesrc=%s，应为 manifest:%s），不发 %s", src, want, cmd)
+        NETUI.flash = { text = T("联机程序没读到 games\\" .. want .. "\\manifest.txt，连不上别人：请重新安装模组",
+                                 "THE ONLINE HELPER DID NOT FIND games\\" .. want .. "\\manifest.txt: PLEASE REINSTALL THE MOD"),
+                        till = os.time() + 6, col = ctx.COL_RED }
+        return
+    end
+    -- 开房 / 加入 / 观战命令 1 秒内同一条只发一次。11-25 22:28:44 面板把一次点击算成两次，连发两个 mpjoin，
     -- 联机程序把刚开的会话关掉重开，多用掉一次服务器的桥接介绍名额（随后 needsteam）
     if NETUI.DEDUP[cmd] then
         local key, t = ((NETUI.lobby or {}).mode or "") .. "\n" .. cmd .. "\n" .. (extra or ""), now()     -- 换了连接方式（局域网 → 本地 AI）再开房不算重复
         local last = NETUI.lastCmd
         if last and last.key == key and t - last.at >= 0 and t - last.at < NETUI.DEDUP_SEC then
-            out("联机面板：%s %s 刚发过（%.2f 秒前），这次不重复发（§452）", cmd, ((extra or ""):gsub("\n", " ")), t - last.at)
+            out("联机面板：%s %s 刚发过（%.2f 秒前），这次不重复发", cmd, ((extra or ""):gsub("\n", " ")), t - last.at)
             return
         end
         NETUI.lastCmd = { key = key, at = t }
@@ -199,7 +209,7 @@ end
 -- 先试 fornet_lobby.dll：联机程序编成原生 DLL、在游戏进程里跑（不再多一个后台进程）。package.loadlib 拿它导出的
 -- fornet_lobby_start 调一次：它只起一个后台线程（已经在跑就什么也不做），不碰 lua_State。没有这个 DLL / 载不进来 /
 -- 连着 2 次拉起后还没响应，退回启动 <退路 exe>（两者用同一个 net 目录的单实例锁，不会同时跑两份）
--- §390：联机程序没起来时，面板要写真正的原因。以前一律落到"退路 exe 不存在"（no PBZLobby.exe），
+-- 联机程序没起来时，面板要写真正的原因。以前一律落到"退路 exe 不存在"（没有退路 exe），
 -- 可 0.34 起发布包根本不带那个 exe，最常见的原因（DLL 被 Windows 应用控制策略 / 杀软拦了）被彻底盖住，
 -- 玩家和作者都看不出问题。这里把每一步的真实原因记进 NETUI.launchErr / launchWhy。
 -- 系统给的是本机 ANSI（中文系统 = GBK）字节，画到屏幕上会乱码：认出来的给人话，认不出的只在日志里留原文。
@@ -222,7 +232,7 @@ local function setLaunchErr(why, raw)
 end
 
 local function netuiLaunchDll()
-    if NETUI.dllOff then     -- 第二份也用 DLL（DLL 自己判断用 net2）；也让外面再拉时原因照旧（别退回"没有 PBZLobby.exe"）
+    if NETUI.dllOff then     -- 第二份也用 DLL（DLL 自己判断用 net2）；也让外面再拉时原因照旧（别退回"没有退路 exe"）
         setLaunchErr(NETUI.dllOff, NETUI.dllRaw)
         return false
     end
@@ -279,7 +289,7 @@ local function netuiLaunch()
     -- 发布包 / deploy 早就不带 <退路 exe> 了；文件不在时 "cmd /c start" 会弹"找不到文件"框，os.execute 一直等 → 游戏线程卡死
     local fe = io.open(dir .. "\\" .. LOBBY_EXE, "rb")
     if not fe then
-        -- 退路 exe（PBZLobby.exe）发布包早就不带了：它不在不是失败原因，真正的原因 netuiLaunchDll 已经记下
+        -- 退路 exe 发布包早就不带了：它不在不是失败原因，真正的原因 netuiLaunchDll 已经记下
         if not NETUI.launchErr then setLaunchErr("raw", "no " .. LOBBY_EXE) end
         out("联机面板：没有 %s，不再退回启动它（真正原因：%s；重启游戏会重新载入 fornet_lobby.dll）", LOBBY_EXE, tostring(NETUI.launchErr))
         return
@@ -363,7 +373,7 @@ local getP1PC = ctx.getP1PC or function() return nil end
 -- 只认能点的按钮（act，忙碌时 act 被摘掉、留 off）；说明行 / 菜单入口（"…"）不动；item.col 写了的按写的。
 local END_BTN = { "^结束", "^退出", "^断开", "^离开", "^解散", "^中止", "^取消.*对局",
                   "^END ", "^DISCONNECT", "^LEAVE ", "^QUIT", "^EXIT" }
--- §463（用户 11-29）：和默认不同的设置（item.changed = true）字变金色，一眼看出改过哪些
+-- 和默认不同的设置（item.changed = true）字变金色，一眼看出改过哪些
 local COL_GOLD = ctx.COL_GOLD or { R = 255, G = 200, B = 50, A = 255 }
 local function itemCol(it)
     if it.col then return it.col end
@@ -578,7 +588,7 @@ local function roomLabel(kind, label, tg, ranked)
     local isMp = tg and (tg.k == "mp" or tg.k == "srv")
     if isMp and tonumber(tg.n) and tonumber(tg.max) and tonumber(tg.n) >= tonumber(tg.max) then full = true end     -- 多人房人数到上限 = 满（busyNoJoin 也这么判），标签跟着写 [已满]
     local mode
-    if not isMp and ranked then mode = nil     -- 12-08 用户：武林盟主房就算还是旧版 1v1，列表上也别写"旧版"
+    if not isMp and ranked then mode = nil     -- 排位房就算还是旧版 1v1，列表上也别写"旧版"
     elseif not isMp then mode = T("[旧版]", "[CLASSIC]")
     elseif tg.m == "duel" then mode = T("[对决]", "[DUEL]")
     elseif U.ROOM_TAG and U.ROOM_TAG[tg.m] then mode = T(U.ROOM_TAG[tg.m][1], U.ROOM_TAG[tg.m][2])     -- 玩法 mod 自己登记的（U.addRoomTag）
@@ -870,7 +880,7 @@ local LMB = { n = 0, seen = 0, pending = false }
 function U.lmbDown() if NETUI.open then LMB.n = LMB.n + 1 end end
 function U.guiTickBegin() LMB.pending = LMB.n > LMB.seen; LMB.seen = LMB.n end
 -- 这次查询算不算点了一下：上一次按着、这次松开且鼠标还在上面；或者这一拍左键钩子记到一次按下、鼠标在它上面
--- §452：钩子往往比按钮早一帧知道左键按下（那一拍 IsPressed 还是 false）。以前只有当拍已按下才记"钩子点过了"，
+-- 钩子往往比按钮早一帧知道左键按下（那一拍 IsPressed 还是 false）。以前只有当拍已按下才记"钩子点过了"，
 -- 于是下一拍按钮进按下、松开时又算一次 = 一按两次（11-25 22:28:44 加入房间连发两个 mpjoin）。
 -- 现在钩子点过就记时间，之后 HOOK_HOLD 秒内看到的那次松开不再算；看到松开就清掉
 local HOOK_HOLD = 1.5

@@ -34,7 +34,7 @@ namespace ForNet
         public static string Valid(string m) { if (m == "steamlobby") m = "server"; if (m == "steam") m = "bridge"; return m == "wan" ? "server" : Array.IndexOf(All, m) >= 0 ? m : "lan"; }     // 0.34 旧的平台大厅 → 服务器大厅；F4c-2 旧方式名桥接平台 → bridge（面板没有桥接平台标签了）     // vlan → lan、wan → server、steamlobby → 桥接平台（v0.34 删大厅；没桥接平台时自然退 lan）
 
         // 能开房的方式（AI 对战时等人的房间）：除了 ai 都行，顺序同 All。
-        // 排位（ranked）也算（11-19：AI 对练时可以开一个武林盟主房间等真人，房间挂在排位房间列表里）；
+        // 排位（ranked）也算（11-19：AI 对练时可以开一个排位房间等真人，房间挂在排位房间列表里）；
         // 没装 / 停用排位扩展包时 All 里本来就没有 ranked，这里跟着没有。真正开房时还要这台大厅服务器开了 --ranked、
         // 账号已登记（Program.StartWait 再查一遍，查不过只提示、AI 对战照常）
         public static string[] Rooms { get { return Array.FindAll(All, x => x != "ai"); } }
@@ -93,6 +93,15 @@ namespace ForNet
         public Cfg(string dir)
         {
             path = Path.Combine(dir, "netcfg.txt");
+            // 0.5：打包的人想预填大厅服务器，就在模组目录放 beta_defaults.txt 写 server=（Lua 那边同一个文件管"同意项默认同意"）；
+            // netcfg.txt 里有 server= 的以文件为准。以前是改源码把地址编进联机程序，那样联机程序就不是通用的了
+            try
+            {
+                var pack = Kv.Read(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar)), "beta_defaults.txt"));
+                string sv;
+                if (pack != null && pack.TryGetValue("server", out sv)) Server = sv.Trim();
+            }
+            catch (Exception) { }
             var d = Kv.Read(path);
             if (d == null) return;
             string v;

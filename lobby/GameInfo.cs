@@ -22,9 +22,15 @@ namespace ForNet
         public static string RankedZh = "排位", RankedLongZh = "排位", RankedModeZh = "排位（经大厅服务器）";     // 排位方式的中文名（提示文字里用；游戏可以起自己的名字）
 
         public static string Source = "default";                    // 这些值从哪来：default / manifest:<适配名>（日志里写；编进来的 Configure 之后还会再改）
+        public static string AdapterDir = null;                     // 0.5：读到的适配 manifest 所在目录（ai_plugin 等相对它）
+        public static string AiPlugin = null;                       // 0.5：本地 AI 插件 DLL 的完整路径（manifest 的 ai_plugin；LocalAiPlugin.cs）
+        public static volatile bool Loaded;                         // Load 跑过了（LocalAiSupport 等它之后才去找插件）
         static bool loaded;
 
-        static GameInfo() { Configure(); }
+        // 0.5：类型第一次被用到就把适配 manifest 读进来（不少静态字段在初始化时就读名字 / <wire_env>XXX 环境变量，
+        // 以前协议名编进来所以一初始化就对；现在要保证谁先被用到都已经读过 manifest）。DLL 版 AotEntry 先设好 Program.BaseDir 再碰这里
+        static GameInfo() { Configure(); Load(Program.BaseDir); }
+        public static void Touch() { }
         static partial void Configure();                            // 适配实现；没有实现时编译器整个去掉这次调用
 
         public static string Title { get { return L.T(TitleZh, TitleEn); } }
@@ -36,19 +42,52 @@ namespace ForNet
             "ranked_zh", "ranked_long_zh", "ranked_mode_zh",
             "wire_server", "wire_peer", "wire_salt", "wire_env", "wire_abi", "wire_pipe",
             "save_dir", "save_file", "save_backup_dir",
+            "identity_save_root", "identity_slot", "identity_account",
+            "ai_plugin",
         };
 
         // 联机程序启动时调一次（exe 和 DLL 两条路都在用到名字之前调）：root = 模组目录（联机程序 / DLL 所在目录）。
         // 顺序：默认值 → 适配 manifest → 编进来的 Configure（所以编进来的优先）。调多次只第一次生效
+        // 0.5：manifest 先看命令行 --game-manifest <路径> / 环境变量 FORNET_GAME_MANIFEST（在模组目录外跑联机程序的测试 / 工具用），
+        // 没有再按 root\games 找。
         public static void Load(string root)
         {
             if (loaded) return;
             loaded = true;
-            string name;
-            var m = AdapterManifest(root, out name);
-            if (m != null && Apply(m, root)) Source = "manifest:" + name;
-            Configure();
-            WireTag.Reconfigure();
+            try
+            {
+                string name, dir;
+                var m = ExplicitManifest(out name, out dir) ?? AdapterManifest(root, out name, out dir);
+                if (m != null)
+                {
+                    AdapterDir = dir;
+                    if (Apply(m, root)) Source = "manifest:" + name;
+                }
+                Configure();
+                WireTag.Reconfigure();
+            }
+            finally { Loaded = true; }
+        }
+
+        // --game-manifest <路径>（命令行）> FORNET_GAME_MANIFEST（环境变量）。路径可以是 manifest.txt 本身，也可以是它所在的目录
+        static Dictionary<string, string> ExplicitManifest(out string name, out string dir)
+        {
+            name = null; dir = null;
+            try
+            {
+                string p = null;
+                var args = Environment.GetCommandLineArgs();
+                for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--game-manifest") { p = args[i + 1]; break; }
+                if (string.IsNullOrEmpty(p)) p = Environment.GetEnvironmentVariable("FORNET_GAME_MANIFEST");
+                if (string.IsNullOrEmpty(p)) return null;
+                p = Path.GetFullPath(p);
+                if (Directory.Exists(p)) p = Path.Combine(p, "manifest.txt");
+                if (!File.Exists(p)) return null;
+                dir = Path.GetDirectoryName(p);
+                name = Path.GetFileName(dir);
+                return Kv.Read(p);
+            }
+            catch (Exception) { return null; }
         }
 
         // 把 manifest 的值写进来；有任何一个认得的键就返回 true
@@ -79,13 +118,35 @@ namespace ForNet
                     BackupSave = () => SaveBackup.Run(full, file, outName, DateTime.Now);
                 }
             }
+            // 0.5 本地存档身份（localstore=，只在本机用、不进任何包）：见 SaveIdentity
+            var idRoot = get("identity_save_root");
+            if (idRoot != null)
+            {
+                any = true;
+                string slot = get("identity_slot"), mode = get("identity_account") ?? "single";
+                LocalStorageIdentity.Resolve = netDir => SaveIdentity.Resolve(netDir, idRoot, slot, mode,
+                    Bridge.Ready ? Bridge.MyId : 0UL, WireTag.Env("SAVE_ACCOUNT_DIR"));
+            }
+            // 0.5 本地 AI 插件（C ABI，docs/FORNET_ADAPTER.md "本地 AI 插件"）：相对适配目录
+            var ai = get("ai_plugin");
+            if (ai != null)
+            {
+                any = true;
+                try { AiPlugin = Path.GetFullPath(Path.IsPathRooted(ai) ? ai : Path.Combine(AdapterDir ?? root, ai)); } catch (Exception) { AiPlugin = null; }
+            }
             return any;
         }
 
-        // 选哪个适配：和宿主（lua/fornet_host.lua）一样——games\games.txt 第一行非注释的名字；没有就按目录名排序，取第一个有 manifest.txt 的
         public static Dictionary<string, string> AdapterManifest(string root, out string name)
         {
-            name = null;
+            string dir;
+            return AdapterManifest(root, out name, out dir);
+        }
+
+        // 选哪个适配：和宿主（lua/fornet_host.lua）一样——games\games.txt 第一行非注释的名字；没有就按目录名排序，取第一个有 manifest.txt 的
+        public static Dictionary<string, string> AdapterManifest(string root, out string name, out string dir)
+        {
+            name = null; dir = null;
             try
             {
                 var games = Path.Combine(root, "games");
@@ -106,7 +167,9 @@ namespace ForNet
                 }
                 if (name == null) return null;
                 var path = Path.Combine(Path.Combine(games, name), "manifest.txt");
-                return File.Exists(path) ? Kv.Read(path) : null;
+                if (!File.Exists(path)) return null;
+                dir = Path.GetDirectoryName(path);
+                return Kv.Read(path);
             }
             catch (Exception) { return null; }
         }
@@ -127,6 +190,74 @@ namespace ForNet
                 return Array.ConvertAll(System.Diagnostics.Process.GetProcessesByName(ProcessName), p => p.Id);
             }
             catch (Exception) { return new int[0]; }
+        }
+    }
+
+    // 0.5 本地存档身份（manifest 的 identity_save_root / identity_slot / identity_account）。只看目录名和文件在不在，不读存档内容；
+    // 结果只写进本机 session.txt 的 localstore=（LocalStorageIdentity），不进任何包。
+    //   identity_save_root = 存档根目录，相对路径：从 net 目录往上一级一级找第一个存在的
+    //   identity_slot      = 账号目录里必须有的存档文件名
+    //   identity_account   = bridge_id（账号目录名是纯数字的桥接 ID：桥接就绪时选名字 = 自己 ID 的那个，否则只有一个账号时选它）
+    //                        / single（任何名字的账号目录，只有一个时选它）
+    //   环境变量 <wire_env>SAVE_ACCOUNT_DIR = 指定账号目录（必须是上面找到的账号之一，否则算不出）
+    // 结果 = SHA-256(大写的账号目录全路径 + "|" + 存档文件名) 前 16 字节的小写十六进制；算不出返回 ""。
+    static class SaveIdentity
+    {
+        static string Canonical(string dir)
+        {
+            return Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToUpperInvariant();
+        }
+        static bool Digits(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            foreach (char c in name) if (c < '0' || c > '9') return false;
+            return true;
+        }
+        public static string Resolve(string netDir, string saveRoot, string slot, string mode, ulong bridgeId, string configuredAccountDir)
+        {
+            try
+            {
+                bool byBridge = mode == "bridge_id";
+                var current = new DirectoryInfo(Path.GetFullPath(netDir));
+                string top = null;
+                while (current != null)
+                {
+                    string candidate = Path.Combine(current.FullName, saveRoot);
+                    if (Directory.Exists(candidate)) { top = candidate; break; }
+                    current = current.Parent;
+                }
+                if (top == null) return "";
+                var accounts = new List<string>();
+                foreach (string dir in Directory.GetDirectories(top))
+                {
+                    if (byBridge && !Digits(Path.GetFileName(dir))) continue;
+                    if (slot != null && !File.Exists(Path.Combine(dir, slot))) continue;
+                    accounts.Add(dir);
+                }
+                string selected = null;
+                if (!string.IsNullOrWhiteSpace(configuredAccountDir))
+                {
+                    string configured = Canonical(configuredAccountDir);
+                    foreach (string account in accounts)
+                        if (Canonical(account) == configured) { selected = account; break; }
+                    if (selected == null) return "";
+                }
+                else if (byBridge && bridgeId != 0)
+                {
+                    string id = bridgeId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    foreach (string account in accounts)
+                        if (Path.GetFileName(account) == id) { selected = account; break; }
+                    if (selected == null) return "";
+                }
+                else if (accounts.Count == 1) selected = accounts[0];
+                if (selected == null) return "";
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    byte[] digest = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(Canonical(selected) + "|" + (slot ?? "")));
+                    return BitConverter.ToString(digest, 0, 16).Replace("-", "").ToLowerInvariant();
+                }
+            }
+            catch (Exception) { return ""; }
         }
     }
 
