@@ -53,7 +53,7 @@ namespace ForNet
             get
             {
                 int sup = Rank.Support;
-                // 排位（武林盟主）列不列只看两件事：玩家装没装这个玩法（Modes.All 里有没有 ranked，没装 / 没启用就不在）
+                // 排位列不列只看两件事：玩家装没装这个玩法（Modes.All 里有没有 ranked，没装 / 没启用就不在）
                 // 和当前大厅服务器开没开这个玩法（Rank.Support）。桥接扩展包装没装只影响 bridge 方式，跟排位无关。
                 // 已经选着 ranked 的照样列（刚开游戏、服务器支持还没问到时别把玩家的选择改掉存盘），建房 / 加入时再提示
                 // 安全模式（本地）：只剩局域网 / 本地 AI（下线标志 X3 删了）
@@ -835,7 +835,7 @@ namespace ForNet
             var m = cfg.AiRoomMode;
             if (cfg.Safe) { Warn(SafeMsg()); return; }     // 0.34 评审：等人房间也受安全模式管
             if (!Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("开房等真人要先同意（面板会问）", "Hosting a room needs your consent first (the panel asks)")); return; }
-            // 排位（武林盟主）的等人房间：这个模式要"确实激活"才开——排位扩展包装上并启用、这台大厅服务器开了 --ranked、
+            // 排位的等人房间：这个模式要"确实激活"才开——排位扩展包装上并启用、这台大厅服务器开了 --ranked、
             // 本机排位账号已经在服务器登记过。还没就绪时只把开关记下来（waitRankPending），Tick 里每几秒再看一次，就绪了自动开
             waitRankPending = false;
             if (m == "ranked")
@@ -897,7 +897,7 @@ namespace ForNet
             if (!RankedSupport.Available) return L.T("排位扩展包没装 / 没启用（重启游戏生效）", "the ranked extension is not installed / enabled (restart the game)");
             if (!Consent.Has("ranked")) return L.T("还没同意排位（面板会问）", "you haven't agreed to ranked yet (the panel asks)");
             int sup = Rank.Support;
-            if (sup == 0) return L.T("这台大厅服务器没开武林盟主（服务器要带 --ranked）", "this lobby server has no ranked mode (start it with --ranked)");
+            if (sup == 0) return L.T("这台大厅服务器没开" + GameInfo.RankedZh + "（服务器要带 --ranked）", "this lobby server has no ranked mode (start it with --ranked)");
             if (sup != 1) return L.T("正在问大厅服务器开没开排位，稍等", "still asking the lobby server whether it has ranked mode");
             if (string.IsNullOrEmpty(Rank.Pid) || Rank.Me.Length == 0) return L.T("排位账号还没和服务器登记好，稍等", "your ranked account isn't registered with the server yet");
             return "";

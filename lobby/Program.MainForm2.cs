@@ -1050,6 +1050,8 @@ namespace ForNet
             kv("dzact", s != null && s.DzActive ? "1" : "0");
             kv("dzwhy", s == null ? "" : s.DzWhy);
             kv("hasai", LocalAiSupport.Has ? "1" : "0");
+            kv("gamesrc", GameInfo.Source);         // 0.5：游戏名字 / 协议名从哪来（default = 没读到适配 manifest，用的是 4net 中性名）
+            kv("aisrc", LocalAiSupport.SourceName);     // 0.5：本地 AI 从哪来（none / built-in / plugin:<文件名> / plugin-failed:<原因>）
             kv("mpai", s == null ? "0" : s.MpAiActiveCount.ToString());
             kv("ailevel", cfg.AiLevel.ToString());
             cfg.AiLoad.LobbyKv(kv);                 // AI 装备（面板按这些值标出当前选的是哪个）；键名归游戏适配（F5）
