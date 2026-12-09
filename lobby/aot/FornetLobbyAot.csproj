@@ -19,14 +19,21 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS0067;SYSLIB0014</NoWarn>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <Product>4net</Product>
     <Company>4net</Company>
     <AssemblyTitle>4net lobby program</AssemblyTitle>
     <Description>4net lobby program (game-neutral; game names come from the adapter manifest)</Description>
     <Copyright>4net authors, GPL-3.0</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- 0.5.1: reproducible build. No pdb path in the IL or the native DLL, and /Brepro instead of a link timestamp,
+         so the same commit builds to the same bytes in any folder (games can check they ship 4net unmodified). -->
+    <DebugType>none</DebugType>
+    <NativeDebugSymbols>false</NativeDebugSymbols>
   </PropertyGroup>
+  <ItemGroup>
+    <LinkerArg Include="/Brepro" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Program.cs;..\Program.*.cs;..\MeshMp.*.cs;..\ServerLobby.*.cs;..\Transport.cs;..\Mesh.cs;..\MeshMp.cs;..\BridgeUp.cs;..\Ext.cs;..\NetExtras.cs;..\ServerLobby.cs;..\RankedApi.cs;..\Reliable.cs;..\LocalAiApi.cs;..\LocalAiPlugin.cs;..\GameInfo.cs;..\GamePipe.cs;..\WireTag.cs" />
     <Compile Include="..\Headless.cs" />
