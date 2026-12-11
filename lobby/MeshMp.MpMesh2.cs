@@ -452,7 +452,9 @@ namespace ForNet
             }
             if (p != null && !IsBuHandle(p, from) && Blocked(p.Pid, MyPid)) return;
             double myHage = HostRxAge(now);
-            TrySend(from, WireTag.P + "MPPONG\nt=" + t + "\nhage=" + Kv.F(myHage, "0.0") + "\nmdz=1\nmda=1\nmfr=1\n");
+            // 不认识的地址也回（介绍信还没到时对方可能先探测），但标 nk=1：对方别拿它当"我还在这间房里"
+            // （12-11：客机接任开了新房、删掉旧房主后照样回旧房主的探测，旧房主一直以为人还在）
+            TrySend(from, WireTag.P + "MPPONG\nt=" + t + "\nhage=" + Kv.F(myHage, "0.0") + "\nmdz=1\nmda=1\nmfr=1\n" + (p == null ? "nk=1\n" : ""));
         }
 
         void OnPong(object from, string s)
@@ -461,6 +463,7 @@ namespace ForNet
             if (p == null || IsBuHandle(p, from)) return;
             if (Blocked(p.Pid, MyPid)) return;
             var d = Kv.Parse(s);
+            if (d.ContainsKey("nk")) return;     // 对方已经不认我（不在它的房里了）：不算收到，按超时清
             DateTime now = DateTime.UtcNow;
             if (d.ContainsKey("mdz")) p.MdzOk = true; if (d.ContainsKey("mda")) p.MdaOk = true; if (d.ContainsKey("mfr")) p.FragOk = true;
             if (IsAltOnly(p, from))      // 另一条线的往返
@@ -654,7 +657,7 @@ namespace ForNet
 
             // 房主掉线超时检测：
             // 快速判定：我 2.5 秒没收到房主的包，而且至少一位别的成员也报告收不到（>= 2.5 秒）就当房主离开；
-            // 只有自己一个人收不到按原来的 6 秒。
+            // 只有自己一个人收不到按 HostLostSoloAfter（15 秒）。
             if (!IsHost && HostPid > 0 && MyPid > 0)
             {
                 MpPeerState hostP = Get(HostPid);
@@ -664,7 +667,7 @@ namespace ForNet
                     bool timedOut = false;
                     if (hostP.LastAnyRx != DateTime.MinValue)
                     {
-                        if (age >= HostLostAfter)
+                        if (age >= HostLostSoloAfter)
                         {
                             timedOut = true;
                         }

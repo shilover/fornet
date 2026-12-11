@@ -330,6 +330,8 @@ namespace ForNet
             role = "client";
             wantRole = "client";
             MpCfg.Join = true;
+            var dmh = T as IMpLink;
+            if (dmh != null && dmh.Mesh != null) MpJoin = true;     // 多人房里降级 = 多人房客机（12-11：局域网房主卡住、被接任后回来降级，以前 session 里不写房间字段）
             Wire.Gate = null;
             broadcast = false;
             var lk = T as Link;

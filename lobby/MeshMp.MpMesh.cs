@@ -17,6 +17,10 @@ namespace ForNet
         public const int SwitchTicks = 2;         // 连续 2 秒都更好才切，别来回跳
         public const double HostLostAfter = 6.0;  // 6 秒没收到房主任何包（直连或中转都算）就当房主离开
         public const double HostLostFastAfter = 2.5; // 2.5 秒没收到房主包且有其他成员也证实收不到时快速换房主
+        // 只有我一个人收不到房主（没别人能证实）时等这么久才接任：房主那台卡一下（读档 / 游戏初始化 Steam，12-11 实测 7.7 秒，
+        // 连联机程序的收包线程也卡住）时原来 6 秒就换，客机自己开了新房、房主还以为人在。房主正常退出会发告别，不用等这个
+        public const double HostLostSoloAfter = 15.0;
+        public const double FormerHostGrace = 6.0;   // 我接任后旧房主在名单里再留这么久：它卡完回来能收到新房主宣称、自己降为普通玩家
 
         public int MyPid;
         public bool IsHost;
@@ -492,12 +496,14 @@ namespace ForNet
                 {
                     MpPeerState p = peers[ids[i]];
                     if (p.IsAi || p.Handle == null) continue;
+                    if (formerHostPid != 0 && p.Pid == formerHostPid) continue;
                     SendIntroTo(p, HostPid, HostAddrFor(p), SelfSid, PairToken(HostPid, p.Pid), HostAddrFor(p), false, HideMe ? "" : MyV6Addr);
                     for (int j = 0; j < n; j++)
                     {
                         if (i == j) continue;
                         MpPeerState q = peers[ids[j]];
                         if (q.IsAi) continue;
+                        if (formerHostPid != 0 && q.Pid == formerHostPid) continue;
                         if (q.Hidden) SendIntroTo(p, q.Pid, "", 0UL, PairToken(p.Pid, q.Pid), "", true);     // 不给地址，只给口令（换房主后新房主要认它的握手）
                         else SendIntroTo(p, q.Pid, q.Addr, q.BridgeId, PairToken(p.Pid, q.Pid), q.LanAddr, false, q.V6Addr);
                     }
@@ -1092,8 +1098,10 @@ namespace ForNet
                     if (!p.IsAi && timeout > 0 && p.LastAnyRx != DateTime.MinValue && (now - p.LastAnyRx).TotalSeconds > timeout)
                     {
                         dead.Add(id);
+                        if (id == formerHostPid) formerHostPid = 0;
                         continue;
                     }
+                    if (IsFormerHostLocked(id, now)) continue;     // 超时接任后留着的旧房主：还不算房里的人
                     list.Add(new KeyValuePair<int, string>(id, string.IsNullOrEmpty(p.Nick) ? "玩家" + id : p.Nick));
                 }
                 for (int i = 0; i < dead.Count; i++)
@@ -1115,6 +1123,31 @@ namespace ForNet
         // 换房主状态（客户端）：在等哪个候选人宣布、从什么时候开始等；等太久没宣布就跳过它重选
         int waitNewHost;
         DateTime waitNewHostSince = DateTime.MinValue;
+        // 我超时接任后留着的旧房主（12-11）：它只是卡住时回来能收到我的房间信息、自己降级并回到这间房。
+        // 留着期间不算房里的人（名单 / 人数 / 介绍都不带它）；它回来 3 秒后（已经收到过房间信息）才当普通成员，没回来就按超时清
+        int formerHostPid;
+        DateTime formerHostSince = DateTime.MinValue, formerHostBackAt = DateTime.MinValue;
+        bool IsFormerHostLocked(int pid, DateTime now)
+        {
+            if (formerHostPid == 0 || pid != formerHostPid) return false;
+            MpPeerState fp;
+            if (!IsHost || !peers.TryGetValue(pid, out fp)) { formerHostPid = 0; return false; }
+            if (fp.LastAnyRx > formerHostSince.AddSeconds(FormerHostGrace - MpCfg.Lost + 0.01))
+            {
+                if (formerHostBackAt == DateTime.MinValue)
+                {
+                    formerHostBackAt = now;
+                    Log(L.T("多人网状：旧房主 ", "Mesh: old host ") + pid + L.T(" 回来了，等它降级", " is back, waiting for it to step down"));
+                }
+                else if ((now - formerHostBackAt).TotalSeconds >= 3.0)
+                {
+                    formerHostPid = 0;
+                    Log(L.T("多人网状：旧房主 ", "Mesh: old host ") + pid + L.T(" 回到房里，当普通成员", " rejoined as a member"));
+                    return false;
+                }
+            }
+            return true;
+        }
         readonly HashSet<int> skipCands = new HashSet<int>();
         bool hostConfirmed;              // 客户端：已经从房主本人收到过一条认可的 4NMP（入房时那条"1 号"只是占位）
         DateTime lastBadClaimLog = DateTime.MinValue;
@@ -1190,7 +1223,24 @@ namespace ForNet
                 }
                 if (self)
                 {
-                    if (peers.ContainsKey(oldHost)) peers.Remove(oldHost);
+                    // 旧房主先不删：多半只是卡住了。留着它，BroadcastMpInfo / 每 2 秒的房间信息会发给它，它回来按代数大的认我、自己降为普通玩家，
+                    // 两边并回一间房。从现在起算 FormerHostGrace 秒还没动静就按普通成员超时清掉（PruneAndGetPlayers）
+                    // 只在超时接任时留（收到告别 = 房主真走了，照旧删）；留着期间不进名单、不介绍给别人（不然别人会把它当换房主候选）
+                    MpPeerState oldP;
+                    formerHostPid = 0;
+                    if (peers.TryGetValue(oldHost, out oldP))
+                    {
+                        if (why != null && why.StartsWith("timeout", StringComparison.Ordinal))
+                        {
+                            oldP.LastDirectRx = now.AddSeconds(FormerHostGrace - MpCfg.Lost);
+                            oldP.LastViaRx = DateTime.MinValue;
+                            formerHostPid = oldHost;
+                            formerHostSince = now;
+                            formerHostBackAt = DateTime.MinValue;
+                            Log(L.T("多人网状：旧房主 ", "Mesh: old host ") + oldHost + L.T(" 先不删，它回来就通知它降为普通玩家", " kept briefly; it will be told to step down if it comes back"));
+                        }
+                        else peers.Remove(oldHost);
+                    }
                     nextEpoch = Epoch + 1;
                     HostPid = nextHost;
                     Epoch = nextEpoch;
