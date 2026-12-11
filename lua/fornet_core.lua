@@ -29,7 +29,7 @@ return function(ctx)
     end
     function PIPE.kv(data)
         local t = {}
-        for k, v in data:gmatch("([%w_]+)=([^\r\n]*)") do t[k] = v end     -- 0.34：键名允许下划线（consent_* 等 PREF 键）
+        for k, v in data:gmatch("([%w_%.]+)=([^\r\n]*)") do t[k] = v end     -- 0.34：键名允许下划线（consent_* 等 PREF 键）；12-11：也允许点（插件回话 x.<插件>.<键>）
         if next(t) == nil then return nil end
         return t
     end
@@ -168,7 +168,7 @@ return function(ctx)
         local data = f:read("*a") or ""
         f:close()
         local t = {}
-        for k, v in data:gmatch("([%w_]+)=([^\r\n]*)") do t[k] = v end     -- 0.34：键名允许下划线（consent_* 等 PREF 键）
+        for k, v in data:gmatch("([%w_%.]+)=([^\r\n]*)") do t[k] = v end     -- 0.34：键名允许下划线（consent_* 等 PREF 键）；12-11：也允许点（插件回话 x.<插件>.<键>）
         if next(t) == nil then return nil end
         return t
     end
