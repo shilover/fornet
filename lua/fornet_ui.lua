@@ -937,6 +937,10 @@ local function guiBuild()
         local hs = head:AddChildToHorizontalBox(GUI.title.tb)
         hs:SetSize({ SizeRule = 1, Value = 1.0 })     -- 占满剩下的宽度，关闭按钮靠右
         hs:SetVerticalAlignment(2)
+        -- 12-11 标题栏右边、关闭左边的一个可选按钮（页里 nav = "head" 的那一行；没有就藏起来）
+        GUI.head = guiButton(18, 2)
+        head:AddChildToHorizontalBox(GUI.head.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
+        GUI.head.b:SetVisibility(1)
         GUI.close = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.close.b)
         GUI.status = { tb = guiText(20, COL_GRAY), wrap = GUI_WRAP + 6 }     -- 12-02 固定宽度：状态行太长折行（20 号字放得多一点）
