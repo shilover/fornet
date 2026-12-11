@@ -142,7 +142,7 @@ items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:hello"}), items, page)
 labels = [items[i].label for i in range(1, len(items) + 1)]
 # 11-15 起没有单项撤回：只列条款标题 + 状态，停用 = 一起撤回
-check(any("已同意" in s for s in labels) and any("撤回同意" in s for s in labels), "插件页列出同意项、状态，停用时一起撤回", labels[:6])     # 11-19 §399 起按钮文字是"停用（同时撤回同意，重启生效）"
+check(any("已同意" in s for s in labels) and any("撤回同意" in s for s in labels), "插件页列出同意项、状态，停用时一起撤回", labels[:6])     # 11-19 起按钮文字是"停用（同时撤回同意，重启生效）"
 check(lua.eval("function(e) return e.pageTitle('ext:hello') end")(EXT).startswith("扩展 · "), "插件页标题")
 tog = [items[i] for i in range(1, len(items) + 1) if items[i].label and "停用" in items[i].label and "重启" in items[i].label and "生效" in items[i].label]
 check(len(tog) >= 1, "有停用按钮（写明重启生效）")
@@ -161,7 +161,7 @@ items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:hello"}), items, page)
 labels = [items[i].label for i in range(1, len(items) + 1)]
 check("知道了" not in labels, "点知道了提示收起")
-# 11-15：有条款的包按钮是"同意并启用（重启生效）"（§399 起文字压短）
+# 11-15：有条款的包按钮是"同意并启用（重启生效）"（11-19 起文字压短）
 en = [items[i] for i in range(1, len(items) + 1) if items[i].label and items[i].label.endswith("启用（重启生效）")]
 check(len(en) == 1, "停用后按钮变成启用（重启生效）")
 en[0].act()

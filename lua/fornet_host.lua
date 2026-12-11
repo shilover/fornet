@@ -10,7 +10,7 @@
 -- title=<显示名> 日志里用（可选）
 -- 选哪个适件：games\games.txt 第一行非注释的名字；没有就按目录名排序取第一个（有多个时记一行日志）。
 -- 列目录优先 games\games.txt（没有 io.popen 的环境 / 想固定顺序），没有再用 dir /b /ad。
-local HOST_VERSION = "0.5.1"     -- 0.5.1：联机程序 DLL 可重复编译（同一提交在任何目录编出来逐字节一样）；0.5.0：联机程序 DLL 对所有游戏是同一个文件（游戏名 / 协议名 / 存档身份全从适配 manifest 读，本地 AI 是适配目录里的 ai_plugin 插件）；0.4.1：全互连 / 桥接 / 面板修复（见 Release 说明）；0.4.0：联机程序启动时读适配 manifest（游戏名 / 进程名 / 版本 / 协议名 / 存档备份），编好的 DLL 别的游戏直接能用；0.2.0：F6 第二步（FORNET.mods / adopt / loop / 接口表检查）；0.3.0：玩法 mod（mods\，fornet_mods.lua， L1）
+local HOST_VERSION = "0.5.2"     -- 0.5.2：房主卡几秒时客机不急着接任、接任后旧房主回来并回同一间房；lobby 状态键名允许带点（插件回话 x.<插件>.<键>）；面板标题栏可选按钮；0.5.1：联机程序 DLL 可重复编译（同一提交在任何目录编出来逐字节一样）；0.5.0：联机程序 DLL 对所有游戏是同一个文件（游戏名 / 协议名 / 存档身份全从适配 manifest 读，本地 AI 是适配目录里的 ai_plugin 插件）；0.4.1：全互连 / 桥接 / 面板修复（见 Release 说明）；0.4.0：联机程序启动时读适配 manifest（游戏名 / 进程名 / 版本 / 协议名 / 存档备份），编好的 DLL 别的游戏直接能用；0.2.0：F6 第二步（FORNET.mods / adopt / loop / 接口表检查）；0.3.0：玩法 mod（mods\，fornet_mods.lua， L1）
 
 local function log(fmt, ...)
     local ok, s = pcall(string.format, fmt, ...)

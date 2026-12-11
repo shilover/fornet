@@ -19,7 +19,7 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS0067;SYSLIB0014</NoWarn>
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
     <Product>4net</Product>
     <Company>4net</Company>
     <AssemblyTitle>4net lobby program</AssemblyTitle>

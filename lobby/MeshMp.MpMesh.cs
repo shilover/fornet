@@ -17,7 +17,7 @@ namespace ForNet
         public const int SwitchTicks = 2;         // 连续 2 秒都更好才切，别来回跳
         public const double HostLostAfter = 6.0;  // 6 秒没收到房主任何包（直连或中转都算）就当房主离开
         public const double HostLostFastAfter = 2.5; // 2.5 秒没收到房主包且有其他成员也证实收不到时快速换房主
-        // 只有我一个人收不到房主（没别人能证实）时等这么久才接任：房主那台卡一下（读档 / 游戏初始化 Steam，12-11 实测 7.7 秒，
+        // 只有我一个人收不到房主（没别人能证实）时等这么久才接任：房主那台卡一下（读档 / 游戏初始化平台接口，12-11 实测 7.7 秒，
         // 连联机程序的收包线程也卡住）时原来 6 秒就换，客机自己开了新房、房主还以为人在。房主正常退出会发告别，不用等这个
         public const double HostLostSoloAfter = 15.0;
         public const double FormerHostGrace = 6.0;   // 我接任后旧房主在名单里再留这么久：它卡完回来能收到新房主宣称、自己降为普通玩家
