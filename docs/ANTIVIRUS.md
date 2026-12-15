@@ -21,7 +21,7 @@
 | 写法 | 有没有验证过 | 代码位置 |
 |---|---|---|
 | HMAC-SHA256 自己算，**不用 `HMACSHA256` / `HMAC` 类** | **确认是原因**：ClamAV Tedy 特征码（见上），去掉后 ClamAV、Kaspersky 都不报 | `lobby/Reliable.cs` `HmacSha256` |
-| DLL 版不用 `System.Diagnostics.Process`、不启动 `tailscale.exe` | **单项测过，不是原因**（2026-12-15）：在 0.5.3 上只把这两样加回去，导入表多出 `CreateProcessW`、`K32EnumProcesses`、`OpenProcess` 等 9 项，本机 ClamAV 不报，VirusTotal 1/69 只有 CrowdStrike（机器学习）。现在去掉只是预防，要恢复 Tailscale 自动列出可以恢复 | `lobby/GameInfo.cs`、`lobby/NetExtras.cs` 的 `#if AOT && !FORNET_EXE` |
+| DLL 版不用 `System.Diagnostics.Process`、不启动 `tailscale.exe` | **单项测过，不是原因**（2026-12-15）：在 0.5.3 上只把这两样加回去，导入表多出 `CreateProcessW`、`K32EnumProcesses`、`OpenProcess` 等 9 项，本机 ClamAV 不报，VirusTotal 1/69 只有 CrowdStrike（机器学习）。0.5.5 已恢复查 Tailscale 节点；`GameInfo` 里不用 `Process` 还留着（DLL 在游戏进程里本来用不着） | `lobby/GameInfo.cs` 的 `#if AOT && !FORNET_EXE` |
 | 命名管道直接调 Win32（`RawPipe`），不用 `System.IO.Pipes` | **没有单项测过**，预防性改动：它会带进 `DuplicateTokenEx`、`SetThreadToken`、`ImpersonateLoggedOnUser` 等导入 | `RawPipe` |
 | 不定时读剪贴板 | **测过，说不清**：去掉后 Kaspersky 不报，但 Cynet、Elastic 又报了（都是机器学习）；当时 HMAC 还没修 | 只在用户点"复制"时写剪贴板 |
 

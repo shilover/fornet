@@ -421,7 +421,7 @@ namespace ForNet
             return rows;
         }
 
-        // 可加入目标：开房的平台好友 / 局域网房间 → 最近连过的 → Tailscale 在线节点（发布的 DLL 里没有，见 NetExtras.Tailscale）
+        // 可加入目标：开房的平台好友 / 局域网房间 → 最近连过的。Tailscale 上的房间靠主机单播通知出现在局域网房间里（见 NetExtras.Tailscale）
         // 只留字母数字和 ._-（和 Session.BuildMpTag 一样）；不用 Regex：AOT 会多带 50 KB 正则引擎
         static string TagSafe(string v)
         {
@@ -555,8 +555,6 @@ namespace ForNet
             // 剪贴板只在玩家自己点的操作里读写：复制地址 / 房间号、导入排位密钥；地址可以在输入框里 Ctrl+V 粘贴
             foreach (var r in cfg.RecentOf(Mode))
                 add("recent", L.T("最近：", "Recent: ") + (r.StartsWith("bridge:") ? Bridge.FriendName(Addr.BridgeId(r)) : r), r);
-            if (Mode == "lan")
-                foreach (var p in Tailscale.Peers()) add("peer", "Tailscale：" + p[1] + "  " + p[0], p[0]);
         }
 
         // 服务器大厅的房间号：6 位，字母表见服务端 newId

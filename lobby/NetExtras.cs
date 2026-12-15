@@ -636,7 +636,8 @@ namespace ForNet
 #endif
     }
 
-    // 虚拟局域网：Tailscale 不转发广播，所以主机把房间广播单播给每个在线节点；加入方也把在线节点列成可加入目标。
+    // 虚拟局域网：Tailscale 不转发广播，所以主机把房间广播单播给每个在线节点，对方的局域网列表里就会出现这个房间。
+    // 0.5.5 起不再把在线节点列成可加入目标（在线不等于开了房）。
     // 节点表来自 `tailscale status --json`（没装 Tailscale 就是空表）；后台刷新，15 秒一次
     static class Tailscale
     {
@@ -669,11 +670,8 @@ namespace ForNet
         static List<string[]> Query()
         {
             var list = new List<string[]>();
-#if AOT && !FORNET_EXE
-            // 0.5.3：发布的 DLL 不再从游戏里启动 tailscale.exe（游戏进程里起外部程序是杀毒软件误报的大头，见 GameInfo.GameRunning）。
-            // Tailscale 用户照样能手动填对方的 100.x 地址加入；ZeroTier 转发广播，不受影响
-            return list;
-#else
+            // 0.5.5：发布的 DLL 也查（0.5.3 去掉过，单项测过和杀毒误报无关，见 docs/ANTIVIRUS.md）。
+            // 只在主机局域网开房时调（见 Session2 的房间广播），执行 `tailscale status --json` 读在线节点，不开关 VPN
             var exe = Exe();
             if (exe == null) return list;
             var psi = new ProcessStartInfo(exe, "status --json")
@@ -687,7 +685,6 @@ namespace ForNet
                 p.WaitForExit(3000);
             }
             return Parse(json);
-#endif
         }
 
         // 只取 Peer 里在线的节点：HostName、TailscaleIPs 里的 IPv4
