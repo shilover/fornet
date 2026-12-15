@@ -175,6 +175,14 @@ namespace ForNet
         }
 
         // 游戏还开着吗（exe 后台模式用）：不知道进程名时当作开着（不自己退）
+        // 0.5.3：发布的 DLL（AOT、不是 exe）就在游戏进程里，游戏当然开着；不引用 System.Diagnostics.Process——
+        // 它会把提权（AdjustTokenPrivileges / SeDebugPrivilege）、起进程、枚举进程的系统调用一起编进 DLL，杀毒软件按这些特征误报
+#if AOT && !FORNET_EXE
+        public static bool GameRunning() { return true; }
+
+        // 可能装着桥接 DLL 的进程：DLL 版联机程序就在游戏进程里，只看本进程
+        public static int[] GamePids() { return new[] { Environment.ProcessId }; }
+#else
         public static bool GameRunning()
         {
             if (string.IsNullOrEmpty(ProcessName)) return true;
@@ -191,6 +199,7 @@ namespace ForNet
             }
             catch (Exception) { return new int[0]; }
         }
+#endif
     }
 
     // 0.5 本地存档身份（manifest 的 identity_save_root / identity_slot / identity_account）。只看目录名和文件在不在，不读存档内容；

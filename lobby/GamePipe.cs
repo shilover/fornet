@@ -21,7 +21,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 
@@ -213,16 +212,17 @@ namespace ForNet
         {
             while (!stop)
             {
-                NamedPipeServerStream pu = null, pd = null;
+                Microsoft.Win32.SafeHandles.SafeFileHandle hu = null, hd = null;
+                Stream pu = null, pd = null;
                 try
                 {
-                    pu = new NamedPipeServerStream(Name + ".up", PipeDirection.In, 1, PipeTransmissionMode.Byte);
-                    pd = new NamedPipeServerStream(Name + ".down", PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                    pu.WaitForConnection();
+                    hu = RawPipe.Create(Name + ".up", true);
+                    hd = RawPipe.Create(Name + ".down", false);
+                    if (!RawPipe.WaitConnect(hu, -1, () => stop)) continue;
                     // 游戏先开 .up 再开 .down；只开了一根就走了的话，别一直占着 .up 让下次连不上
-                    var ar = pd.BeginWaitForConnection(null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(3000)) throw new TimeoutException("游戏只连上了 .up");
-                    pd.EndWaitForConnection(ar);
+                    if (!RawPipe.WaitConnect(hd, 3000, () => stop)) throw new TimeoutException("游戏只连上了 .up");
+                    pu = RawPipe.Wrap(hu, FileAccess.Read); hu = null;
+                    pd = RawPipe.Wrap(hd, FileAccess.Write); hd = null;
                     // 连上了：文件里残留的旧包作废（断开后退回文件时，不会把旧序号当成新包发出 / 读进来）；所有文件重新给一遍
                     try { File.Delete(Path.Combine(Dir, "state_local.txt")); } catch (Exception) { }
                     try { File.Delete(Path.Combine(Dir, "state_remote.txt")); } catch (Exception) { }
@@ -243,6 +243,8 @@ namespace ForNet
                     latestLocal = null;
                     try { if (pu != null) pu.Dispose(); } catch (Exception) { }
                     try { if (pd != null) pd.Dispose(); } catch (Exception) { }
+                    try { if (hu != null) hu.Dispose(); } catch (Exception) { }
+                    try { if (hd != null) hd.Dispose(); } catch (Exception) { }
                 }
                 // 断开后把内存里最新的几个文件写回硬盘：游戏退回文件交接时读得到（之后照常由 Out 写）
                 if (!stop) FlushDownToDisk();
@@ -363,6 +365,99 @@ namespace ForNet
                 if (b == '\n') return sb.ToString().TrimEnd('\r');
                 sb.Append((char)b);
                 if (sb.Length > 96) return null;
+            }
+        }
+    }
+}
+
+namespace ForNet
+{
+    // 0.5.3：命名管道直接调 Win32，不用 System.IO.Pipes 的 NamedPipeServerStream / NamedPipeClientStream。
+    // 那两个类会把 System.Security.AccessControl（PipeSecurity）和 WindowsIdentity 一起编进 NativeAOT 的 DLL，
+    // 导入表里多出 AdjustTokenPrivileges / DuplicateTokenEx / SetThreadToken / ImpersonateLoggedOnUser——
+    // 提权 + 模拟用户正是杀毒软件给"可疑"打分的特征（模组网站上传扫描会误报）。管道本身的行为不变：
+    // 本机、默认安全描述符、字节流、一个实例，句柄包成 FileStream（异步句柄，读线程挂着读时别的线程照样能写）。
+    static class RawPipe
+    {
+        const uint PIPE_ACCESS_INBOUND = 0x1, PIPE_ACCESS_OUTBOUND = 0x2, FILE_FLAG_OVERLAPPED = 0x40000000;
+        const uint PIPE_TYPE_BYTE = 0, PIPE_READMODE_BYTE = 0, PIPE_WAIT = 0, PIPE_REJECT_REMOTE_CLIENTS = 0x8;
+        const uint GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000, OPEN_EXISTING = 3;
+        const int ERROR_PIPE_CONNECTED = 535, ERROR_IO_PENDING = 997, ERROR_PIPE_BUSY = 231;
+
+        [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateNamedPipeW(string name, uint openMode, uint pipeMode, uint maxInst,
+            uint outBuf, uint inBuf, uint timeoutMs, IntPtr security);
+        [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true)]
+        static extern bool ConnectNamedPipe(Microsoft.Win32.SafeHandles.SafeFileHandle h, ref NativeOverlapped ov);
+        [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true)]
+        static extern bool GetOverlappedResult(Microsoft.Win32.SafeHandles.SafeFileHandle h, ref NativeOverlapped ov, out uint n, bool wait);
+        [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true)]
+        static extern bool CancelIoEx(Microsoft.Win32.SafeHandles.SafeFileHandle h, ref NativeOverlapped ov);
+        [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool WaitNamedPipeW(string name, int ms);
+
+        static string Full(string name) { return @"\\.\pipe\" + name; }
+
+        // 服务端一个实例（还没连上）：in = 游戏往这边写，out = 这边往游戏写
+        public static Microsoft.Win32.SafeHandles.SafeFileHandle Create(string name, bool inbound)
+        {
+            var h = CreateNamedPipeW(Full(name), (inbound ? PIPE_ACCESS_INBOUND : PIPE_ACCESS_OUTBOUND) | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, IntPtr.Zero);
+            if (h.IsInvalid) throw new IOException("CreateNamedPipe " + name + " 错误 " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            return h;
+        }
+
+        // 等对方连上；ms < 0 = 一直等（stop() 返回 true 时放弃）。超时 / 放弃返回 false
+        public static bool WaitConnect(Microsoft.Win32.SafeHandles.SafeFileHandle h, int ms, Func<bool> stop)
+        {
+            using (var ev = new ManualResetEvent(false))
+            {
+                var ov = new NativeOverlapped { EventHandle = ev.SafeWaitHandle.DangerousGetHandle() };
+                if (ConnectNamedPipe(h, ref ov)) return true;
+                int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                if (err == ERROR_PIPE_CONNECTED) return true;
+                if (err != ERROR_IO_PENDING) throw new IOException("ConnectNamedPipe 错误 " + err);
+                var until = ms < 0 ? DateTime.MaxValue : DateTime.UtcNow.AddMilliseconds(ms);
+                while (true)
+                {
+                    if (ev.WaitOne(200))
+                    {
+                        uint n;
+                        if (GetOverlappedResult(h, ref ov, out n, false)) return true;
+                        throw new IOException("ConnectNamedPipe 错误 " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+                    }
+                    if ((stop != null && stop()) || DateTime.UtcNow >= until)
+                    {
+                        CancelIoEx(h, ref ov);
+                        uint n;
+                        GetOverlappedResult(h, ref ov, out n, true);     // 等取消落地，ov 才能出作用域
+                        return false;
+                    }
+                }
+            }
+        }
+
+        public static Stream Wrap(Microsoft.Win32.SafeHandles.SafeFileHandle h, FileAccess access)
+        {
+            return new FileStream(h, access, 1, true);     // 缓冲 1 = 不缓冲；isAsync 和 FILE_FLAG_OVERLAPPED 对上
+        }
+
+        // 客户端：连已有的管道。忙（被占着）时等到 ms 为止；连不上返回 null
+        public static Stream Open(string name, int ms)
+        {
+            var until = DateTime.UtcNow.AddMilliseconds(ms);
+            while (true)
+            {
+                var h = CreateFileW(Full(name), GENERIC_READ | GENERIC_WRITE, 0, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+                if (!h.IsInvalid) return Wrap(h, FileAccess.ReadWrite);
+                int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                h.Dispose();
+                int left = (int)(until - DateTime.UtcNow).TotalMilliseconds;
+                if (err != ERROR_PIPE_BUSY || left <= 0) return null;
+                WaitNamedPipeW(Full(name), left);
             }
         }
     }

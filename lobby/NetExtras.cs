@@ -669,6 +669,11 @@ namespace ForNet
         static List<string[]> Query()
         {
             var list = new List<string[]>();
+#if AOT && !FORNET_EXE
+            // 0.5.3：发布的 DLL 不再从游戏里启动 tailscale.exe（游戏进程里起外部程序是杀毒软件误报的大头，见 GameInfo.GameRunning）。
+            // Tailscale 用户照样能手动填对方的 100.x 地址加入；ZeroTier 转发广播，不受影响
+            return list;
+#else
             var exe = Exe();
             if (exe == null) return list;
             var psi = new ProcessStartInfo(exe, "status --json")
@@ -682,6 +687,7 @@ namespace ForNet
                 p.WaitForExit(3000);
             }
             return Parse(json);
+#endif
         }
 
         // 只取 Peer 里在线的节点：HostName、TailscaleIPs 里的 IPv4

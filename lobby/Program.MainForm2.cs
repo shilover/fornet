@@ -421,7 +421,7 @@ namespace ForNet
             return rows;
         }
 
-        // 可加入目标：开房的平台好友 / 局域网房间 → 剪贴板里的地址 → 最近连过的 → Tailscale 在线节点
+        // 可加入目标：开房的平台好友 / 局域网房间 → 最近连过的 → Tailscale 在线节点（发布的 DLL 里没有，见 NetExtras.Tailscale）
         // 只留字母数字和 ._-（和 Session.BuildMpTag 一样）；不用 Regex：AOT 会多带 50 KB 正则引擎
         static string TagSafe(string v)
         {
@@ -551,15 +551,8 @@ namespace ForNet
                 }
             }
             if (Mode == "ai") return;     // 本地 AI 没有可加入的目标
-            string clip = "";
-            try { if (Clipboard.ContainsText()) clip = Clipboard.GetText().Trim(); } catch (Exception) { }
-            if (Modes.IsServer(Mode))
-            {
-                if (LooksLikeRoom(clip)) add("clip", L.T("剪贴板：房间号 ", "Clipboard: room ") + clip, "room:" + clip.ToUpperInvariant());
-                else if (Addr.LooksLikeIp(clip) && Mode == "server") add("clip", L.T("剪贴板：IP 直连 ", "Clipboard: direct IP ") + clip, clip);
-            }
-            else if (Modes.IsBridge(Mode) ? Addr.BridgeId(clip) != 0 : Addr.LooksLikeIp(clip))
-                add("clip", L.T("剪贴板：", "Clipboard: ") + clip, Modes.IsBridge(Mode) ? "bridge:" + Addr.BridgeId(clip) : clip);
+            // 0.5.3：不再每次列可加入目标都去读剪贴板（定时读剪贴板是剪贴板窃取类木马的特征，杀毒软件会误报）。
+            // 剪贴板只在玩家自己点的操作里读写：复制地址 / 房间号、导入排位密钥；地址可以在输入框里 Ctrl+V 粘贴
             foreach (var r in cfg.RecentOf(Mode))
                 add("recent", L.T("最近：", "Recent: ") + (r.StartsWith("bridge:") ? Bridge.FriendName(Addr.BridgeId(r)) : r), r);
             if (Mode == "lan")

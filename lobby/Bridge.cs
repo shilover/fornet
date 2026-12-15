@@ -9,7 +9,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 
@@ -31,7 +30,7 @@ namespace ForNet
         public static bool LobbyOk { get; private set; }     // 桥有大厅接口（hello 的 lobby=1）
         public static string PipeName = "";
 
-        static NamedPipeClientStream pipe;
+        static Stream pipe;
         static Thread reader;
         static readonly object wlock = new object(), gate = new object();
         static readonly Dictionary<char, byte[]> replies = new Dictionary<char, byte[]>();
@@ -129,9 +128,10 @@ namespace ForNet
             {
                 if (!PipeExists(name)) continue;
                 // Asynchronous：读线程一直挂在 Read 上，同步句柄会把别的线程的 Write 也卡住（Windows 同步句柄的 I/O 是排队的）
-                var c = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-                try { c.Connect(500); }
-                catch (Exception) { c.Dispose(); continue; }      // 占着（别的联机程序连着）或刚关
+                // 0.5.3 直接调 Win32（RawPipe，见 GamePipe.cs），不用 NamedPipeClientStream
+                Stream c;
+                try { c = RawPipe.Open(name, 500); } catch (Exception) { c = null; }
+                if (c == null) continue;      // 占着（别的联机程序连着）或刚关
                 pipe = c;
                 PipeName = name;
                 reader = Safe.Thread("bridge", ReadLoop);

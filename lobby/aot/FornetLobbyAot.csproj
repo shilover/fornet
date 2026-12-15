@@ -13,6 +13,7 @@
     <AssemblyName Condition="'$(FornetExe)' == 'true'">FornetLobby-headless</AssemblyName>
     <RootNamespace>ForNet</RootNamespace>
     <DefineConstants>$(DefineConstants);AOT</DefineConstants>
+    <DefineConstants Condition="'$(FornetExe)' == 'true'">$(DefineConstants);FORNET_EXE</DefineConstants>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
