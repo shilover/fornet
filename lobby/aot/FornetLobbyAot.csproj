@@ -20,7 +20,7 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS0067;SYSLIB0014</NoWarn>
-    <Version>0.5.3</Version>
+    <Version>0.5.4</Version>
     <Product>4net</Product>
     <Company>4net</Company>
     <AssemblyTitle>4net lobby program</AssemblyTitle>
@@ -31,6 +31,9 @@
          so the same commit builds to the same bytes in any folder (games can check they ship 4net unmodified). -->
     <DebugType>none</DebugType>
     <NativeDebugSymbols>false</NativeDebugSymbols>
+    <!-- 0.5.4: optimize for size. Same code, smaller DLL; machine-learning antivirus engines (Elastic, Cynet) stopped
+         flagging it (VirusTotal 1/69 -> 0/69). The lobby mostly waits on the network, so the speed difference does not matter. -->
+    <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>
   <ItemGroup>
     <LinkerArg Include="/Brepro" />
