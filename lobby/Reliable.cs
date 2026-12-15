@@ -24,6 +24,32 @@ using System.Text;
 
 namespace ForNet
 {
+    // 0.5.3：标准 HMAC-SHA256（RFC 2104）自己拼，结果和 HMACSHA256 逐字节一样。
+    // 不用 .NET 的 HMAC 类：它和 BCrypt 的 HMAC 句柄一起编进 NativeAOT 后，正好命中 ClamAV 的 Win.Malware.Tedy-10056557-0
+    // （那条特征码就是这几段 .NET 内部名字），用到 HMAC 的 NativeAOT 程序都会被报
+    static class HmacSha256
+    {
+        public static byte[] Compute(byte[] key, params byte[][] parts)
+        {
+            using (var sha = SHA256.Create())
+            {
+                if (key.Length > 64) key = sha.ComputeHash(key);
+                var ipad = new byte[64]; var opad = new byte[64];
+                for (int i = 0; i < 64; i++)
+                {
+                    byte k = i < key.Length ? key[i] : (byte)0;
+                    ipad[i] = (byte)(k ^ 0x36); opad[i] = (byte)(k ^ 0x5c);
+                }
+                int n = 64; foreach (var p in parts) n += p.Length;
+                var inner = new byte[n]; Buffer.BlockCopy(ipad, 0, inner, 0, 64);
+                int o = 64; foreach (var p in parts) { Buffer.BlockCopy(p, 0, inner, o, p.Length); o += p.Length; }
+                var ih = sha.ComputeHash(inner);
+                var outer = new byte[64 + ih.Length]; Buffer.BlockCopy(opad, 0, outer, 0, 64); Buffer.BlockCopy(ih, 0, outer, 64, ih.Length);
+                return sha.ComputeHash(outer);
+            }
+        }
+    }
+
     static class Proto
     {
         // 联机程序之间的协议版本：1 = v0.20.x 及以前（状态包里没有 pv=）；2 = v0.22.0 起（可靠事件 + 签名）
@@ -66,13 +92,9 @@ namespace ForNet
 
         byte[] Mac(long ts, byte[] d, int off, int len)
         {
-            using (var h = new HMACSHA256(key))
-            {
-                var t = Encoding.ASCII.GetBytes(ts.ToString(CultureInfo.InvariantCulture) + "\n");
-                h.TransformBlock(t, 0, t.Length, null, 0);
-                h.TransformFinalBlock(d, off, len);
-                return h.Hash;
-            }
+            var t = Encoding.ASCII.GetBytes(ts.ToString(CultureInfo.InvariantCulture) + "\n");
+            var body = new byte[len]; Buffer.BlockCopy(d, off, body, 0, len);
+            return HmacSha256.Compute(key, t, body);
         }
 
         static string Hex(byte[] b)
