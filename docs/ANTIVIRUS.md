@@ -16,19 +16,18 @@
 | 调编译选项压机器学习分数**不可靠** | `OptimizationPreference=Size` 让 fornet_lobby.dll 从 1 家变 0 家，但让另一个插件从 1 家变 6 家；正式发布时只改了版本号又变回 2 家。0.5.4 因此撤回 |
 | VirusTotal 页面上 "Crowdsourced Sigma Rules"（rundll32 被 Explorer 启动、未签名 DLL 被系统程序加载、生成可执行文件）和 `detect-debug-environment`、`long-sleeps` 标签**不用管** | 都是沙箱自己用 rundll32 加载 DLL、解压压缩包产生的，任何带 DLL 的包都会有；不影响模组网站审核 |
 
-## 二、4net 里已经这么写了（别改回去）
+## 二、4net 里的改动和验证情况
 
-| 写法 | 原因 | 代码位置 |
+| 写法 | 有没有验证过 | 代码位置 |
 |---|---|---|
-| HMAC-SHA256 自己算，**不用 `HMACSHA256` / `HMAC` 类** | ClamAV Tedy 特征码（见上） | `lobby/Reliable.cs` `HmacSha256` |
-| 命名管道直接调 Win32（`RawPipe`），**不用 `System.IO.Pipes`** | 它会带进 `DuplicateTokenEx`、`SetThreadToken`、`ImpersonateLoggedOnUser` 等提权 / 模拟用户的导入 | `RawPipe` |
-| DLL 版**不用 `System.Diagnostics.Process`** | 会带进 `CreateProcessW`、`K32EnumProcesses`、`OpenProcess`；DLL 本来就在游戏进程里，不用找游戏进程 | 开发用的 exe 照旧可以用 |
-| **不从 DLL 启动外部程序**（以前会起 `tailscale.exe status`） | 起进程是典型的可疑行为 | Tailscale 节点改成手填 100.x 地址 |
-| **不定时读剪贴板** | 读剪贴板 + 加密 + 联网 = 偷币 / 盗号木马的典型组合 | 只在用户点"复制"时写剪贴板 |
+| HMAC-SHA256 自己算，**不用 `HMACSHA256` / `HMAC` 类** | **确认是原因**：ClamAV Tedy 特征码（见上），去掉后 ClamAV、Kaspersky 都不报 | `lobby/Reliable.cs` `HmacSha256` |
+| DLL 版不用 `System.Diagnostics.Process`、不启动 `tailscale.exe` | **单项测过，不是原因**（2026-12-15）：在 0.5.3 上只把这两样加回去，导入表多出 `CreateProcessW`、`K32EnumProcesses`、`OpenProcess` 等 9 项，本机 ClamAV 不报，VirusTotal 1/69 只有 CrowdStrike（机器学习）。现在去掉只是预防，要恢复 Tailscale 自动列出可以恢复 | `lobby/GameInfo.cs`、`lobby/NetExtras.cs` 的 `#if AOT && !FORNET_EXE` |
+| 命名管道直接调 Win32（`RawPipe`），不用 `System.IO.Pipes` | **没有单项测过**，预防性改动：它会带进 `DuplicateTokenEx`、`SetThreadToken`、`ImpersonateLoggedOnUser` 等导入 | `RawPipe` |
+| 不定时读剪贴板 | **测过，说不清**：去掉后 Kaspersky 不报，但 Cynet、Elastic 又报了（都是机器学习）；当时 HMAC 还没修 | 只在用户点"复制"时写剪贴板 |
 
 改完后 fornet_lobby.dll 的导入表少了 24 项。剩下的 `AdjustTokenPrivileges`、`OpenProcessToken`、`LookupPrivilegeValueW` 是 NativeAOT 运行时自带的，只做计算的 DLL 里也有，去不掉。
 
-以后加功能时，下面这些会把同类导入 / 特征带回来，**能不用就不用**：`HMAC*` 类、`System.IO.Pipes`、`Process`、`Process.Start`、定时读剪贴板。要用就先编出来本机扫一遍。
+**导入表少不等于报毒少**：起进程那 9 项加回去，按特征码判的引擎照样不报。唯一确认的触发点是 `HMAC*` 类。以后加功能用到别的系统能力（管道、进程、剪贴板等）不用回避，编出来按第三节本机扫一遍就行。
 
 ## 三、发版前检查
 
