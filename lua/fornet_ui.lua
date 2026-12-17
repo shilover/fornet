@@ -941,6 +941,10 @@ local function guiBuild()
         GUI.head = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.head.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
         GUI.head.b:SetVisibility(1)
+        -- 12-17 关闭左边的中 / 英切换按钮（宿主填文字、处理点击；不填就藏着）
+        GUI.lang = guiButton(18, 2)
+        head:AddChildToHorizontalBox(GUI.lang.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
+        GUI.lang.b:SetVisibility(1)
         GUI.close = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.close.b)
         GUI.status = { tb = guiText(20, COL_GRAY), wrap = GUI_WRAP + 6 }     -- 12-02 固定宽度：状态行太长折行（20 号字放得多一点）
