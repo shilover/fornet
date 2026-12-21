@@ -75,12 +75,12 @@ CONSENT.TEXT = {
         en = { "UPnP opens a port mapping (UDP, the helper's port) on your router; it is removed when you turn it off." } },
     -- 12-21 在线模式（标题栏开关）：没在房间里时，同一张图、离得近、也开着的玩家互相看得到（只显示）
     online = { ver = 1,
-        zh = { "开着在线模式、又没在房间里时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向和当前动作发给你填的大厅服务器；",
-               "服务器把这些转给同一张图、离你近、也开着在线模式的几位玩家（他们能看到你的角色和名字），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
-               "只显示、不能互相攻击，也不会改你的存档。随时在标题栏关掉；换了服务器地址会再问一次。" },
-        en = { "While online mode is on and you are not in a room, the mod sends your name, map, position, facing and current move to the lobby server you set, about 5 times a second;",
-               "the server passes them to a few nearby players on the same map who also have online mode on (they see your character and name), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
-               "Display only: nobody can attack anyone and your save is not changed. Turn it off any time from the title bar; you are asked again if the server address changes." } },
+        zh = { "开着在线模式时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向、当前动作和外观（皮肤 / 武器）发给你填的大厅服务器；在房间里时只每秒发一次位置（标\"房间中\"），只为了能互相邀请。",
+               "服务器把这些转给同一张图、离你近、也开着在线模式的几位玩家（他们能看到你的角色和名字、能邀请你进房间，你也能邀请他们），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
+               "只显示、不能互相攻击，也不会改你的存档；邀请要你点\"加入\"才会进房。随时在标题栏关掉；换了服务器地址会再问一次。" },
+        en = { "While online mode is on, the mod sends your name, map, position, facing, current move and look (outfit / weapons) to the lobby server you set, about 5 times a second; inside a room it only sends your position once a second (marked 'in a room') so invites still work.",
+               "The server passes them to a few nearby players on the same map who also have online mode on (they see your character and name and can invite you to a room, and you can invite them), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
+               "Display only: nobody can attack anyone and your save is not changed; you only enter a room if you choose Join. Turn it off any time from the title bar; you are asked again if the server address changes." } },
 }
 CONSENT.MODE_KEY = { lan = "lan", server = "server", bridge = "bridge_match" }     -- F4b：注册进来的方式（排位）经 U.addMode 加
 -- 隐私说明的固定部分（PRIVACY.md 的头 / 尾也从这里生成，改文字只改这里）。不写任何指向特定人 / 特定服务器的描述（没有"作者""默认那台""所在地"），只写通用事实

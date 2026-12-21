@@ -4,6 +4,8 @@
 //
 // 游戏 → 本程序：管道 "U ol_out.txt"，内容 on=<0/1>\narea=<地图>\nx=<米>\ny=<米>\nb=<一行状态>\n（游戏约 5 次 / 秒更新，最新覆盖）
 // 本程序 → 游戏：管道的 ol_in.txt，st=<状态>\nme=<我的编号>\nn=<人数>\np<序号>=<编号>\t<状态>\n…（收到服务器回话就更新）
+//   + 收到的邀请 i<序号>=<邀请人编号>\t<房间号>\t<昵称>\t<收到时刻（本程序启动后的秒）>（留 60 秒）、inv=<上次邀请发出几个>@<序号>
+// 游戏 → 本程序：命令 olinv（room= / name= / ids=编号,编号,…）= 邀请附近的人进 room 这个房间（服务器只转给附近还在线的）
 // 只走管道：没连管道不写盘（不往硬盘高频写小文件），游戏那边没连管道也不会开在线模式。
 // 同意：要 consent_online（Lua 的确认页问）；安全模式（只本地）一律不发。
 using System;
@@ -33,6 +35,24 @@ namespace ForNet
         int myId;
         DateTime lastAns = DateTime.MinValue, sentAt = DateTime.MinValue;
         bool active;
+        string nearBody = "", nearSt = "off";
+        // 邀请：发出去的排队（命令线程放、本线程发），收到的留 60 秒
+        readonly object invLock = new object();
+        string invOut;                 // 要发的一条 OLINV 正文（只留最新一条）
+        int invSeq, invSent = -1;
+        class Inv { public int From; public string Room, Name; public DateTime At; }
+        readonly List<Inv> invIn = new List<Inv>();
+        static readonly DateTime T0 = DateTime.UtcNow;
+        public const int InviteKeepSec = 60;
+
+        // 命令线程调：邀请 ids 进 room（游戏那边已确认自己在这个房间里）
+        public void Invite(string room, string name, string ids)
+        {
+            room = Esc(room).Trim(); name = Esc(name).Trim(); ids = Esc(ids).Trim();
+            if (room.Length == 0 || ids.Length == 0) return;
+            if (name.Length > 32) name = name.Substring(0, 32);
+            lock (invLock) { invOut = room + "|" + name + "|" + ids; invSeq++; }
+        }
 
         public void Start()
         {
@@ -82,6 +102,9 @@ namespace ForNet
             var bytes = Kv.Utf8.GetBytes(text);
             if (bytes.Length > 1300) return;
             pick.SendQuery(sock, bytes);
+            string io = null;
+            lock (invLock) { if (invOut != null && tok.Length > 0) { io = invOut; invOut = null; } }
+            if (io != null) { pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLINV|" + tok + "|" + io)); NetLog.W("在线模式：发邀请 " + io.Split('|')[0]); }
             if (lastAns != DateTime.MinValue && (now - lastAns).TotalSeconds > 5) { Status = L.T("大厅服务器没回应", "No answer from the lobby server"); Near = 0; Push(gp, "noanswer", ""); lastAns = DateTime.MinValue; }
             else if (lastAns == DateTime.MinValue && Status == "") Status = L.T("正在连接", "Connecting");
         }
@@ -138,6 +161,28 @@ namespace ForNet
                     Status = n > 0 ? string.Format(L.T("附近 {0} 人", "{0} nearby"), n) : L.T("在线（附近没人）", "Online (nobody nearby)");
                     Push(gp, "ok", nl < 0 ? "" : text.Substring(nl + 1));
                 }
+                else if (text.StartsWith(WireTag.P + "OI|"))
+                {
+                    var f = text.Split('|');
+                    int fromId;
+                    if (f.Length >= 4 && int.TryParse(f[1], out fromId))
+                    {
+                        lock (invLock)
+                        {
+                            invIn.RemoveAll(x => x.From == fromId || (DateTime.UtcNow - x.At).TotalSeconds > InviteKeepSec);
+                            invIn.Add(new Inv { From = fromId, Room = f[2], Name = f[3], At = DateTime.UtcNow });
+                            if (invIn.Count > 8) invIn.RemoveAt(0);
+                        }
+                        NetLog.W("在线模式：收到邀请（房间 " + f[2] + "）");
+                        Push(gp, nearSt, nearBody);
+                    }
+                }
+                else if (text.StartsWith(WireTag.S + "|OLINVOK|"))
+                {
+                    int n; int.TryParse(text.Split('|')[2], out n);
+                    lock (invLock) invSent = n;
+                    Push(gp, nearSt, nearBody);
+                }
                 else if (text.StartsWith(WireTag.S + "|ERR|-|noonline"))
                 {
                     lastAns = DateTime.UtcNow;
@@ -163,6 +208,16 @@ namespace ForNet
                     sb.Append('p').Append(i).Append('=').Append(line).Append('\n');
                 }
             sb.Insert(0, "n=" + i + "\n");
+            nearSt = st; nearBody = body;
+            lock (invLock)
+            {
+                invIn.RemoveAll(x => (DateTime.UtcNow - x.At).TotalSeconds > InviteKeepSec);
+                int k = 0;
+                foreach (var x in invIn)
+                    sb.Append('i').Append(++k).Append('=').Append(x.From).Append('\t').Append(x.Room).Append('\t').Append(x.Name).Append('\t')
+                      .Append(((int)(x.At - T0).TotalSeconds).ToString()).Append('\n');
+                if (invSent >= 0) sb.Append("inv=").Append(invSent).Append('@').Append(invSeq).Append('\n');
+            }
             var s = sb.ToString();
             if (s == lastIn) return;
             lastIn = s;
@@ -177,6 +232,7 @@ namespace ForNet
             CloseSock();
             Near = 0;
             Status = "";
+            lock (invLock) { invIn.Clear(); invOut = null; invSent = -1; }
             var gp = string.IsNullOrEmpty(Dir) ? null : GamePipe.For(Dir);
             Push(gp, "off", "");
             NetLog.W("在线模式：停（" + why + "）");

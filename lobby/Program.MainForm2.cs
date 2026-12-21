@@ -39,6 +39,9 @@ namespace ForNet
                     if (d.TryGetValue("mp", out v) && v == "1") nextMpJoin = true;
                     Join(d.TryGetValue("target", out v) ? v : "", !(d.TryGetValue("remember", out v) && v == "0")); break;   // remember=0 不记最近
                 case "spectate": if (!ConsentGate(cmd, d)) break; Spectate(d.TryGetValue("target", out v) ? v : ""); break;     // A     // 观战（先只有局域网 / 输入 IP）
+                case "olinv":      // 12-21 在线模式：邀请附近的人进我现在的房间（room= / name= / ids=）
+                    online.Invite(d.TryGetValue("room", out v) ? v : "", d.TryGetValue("name", out v) ? v : "", d.TryGetValue("ids", out v) ? v : "");
+                    break;
                 case "mphost":     // 多人混战 ②a：开多人房间（n = 连自己几个人，面板给 3–12）；局域网或服务器大厅
                     {
                         if (!ConsentGate("host", d, true)) break;     // A

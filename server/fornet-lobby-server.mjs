@@ -1427,6 +1427,8 @@ function upstreamTick() {
 //   口令对不上（新来的 / 换了端口）→ 回 <S>|OLTOK|<口令>|<编号>，带上口令再发才算数（防伪造来源、防反射）
 //   口令对 → 回 <P>O|<我的编号>|<附近人数>\n<编号>\t<状态>\n…（同区域、--online-radius 米内、最近 --online-near 个）
 // 客户端 → <S>|OLBYE|<口令>：关掉了，马上忘
+// 客户端 → <S>|OLINV|<口令>|<房间号>|<昵称>|<编号,编号,…>：邀请附近的人进自己的房间（只发给同区域、半径 2 倍内、还在线的；每人 2 秒一次、一次最多 8 个）
+//   → 每个对方 <P>OI|<邀请人编号>|<房间号>|<昵称>；← 邀请人 <S>|OLINVOK|<发出几个>
 // 没开 --online → <S>|ERR|-|noonline（按来源限速）
 const ONLINE = process.argv.includes('--online') || env('ONLINE') === '1';
 const OL_HEAD = `${WS}|OL|`;
@@ -1435,7 +1437,7 @@ const OL_RADIUS = Math.max(10, Number(arg('--online-radius', env('ONLINE_RADIUS'
 const OL_MAX = Math.max(10, Number(arg('--online-max', env('ONLINE_MAX') || 2000)) || 2000);
 const OL_TTL = 5_000;
 const OL_RATE = 12;               // 每个端点每秒最多几包（客户端 5 包 / 秒，留余量）
-const OL_BLOB = 300;              // 一行状态最长多少字节（超了截断）
+const OL_BLOB = 420;              // 一行状态最长多少字节（超了截断；外观那几项每 2 秒带一次，平时约 100）
 const olUsers = new Map();        // 端点 → { id, tok, area, x, y, blob, seen, ok, win, n }
 const olAreas = new Map();        // 区域 → Set(端点)
 const olTokRate = new Map();      // 端点 → { at, n }：发口令的限速
@@ -1501,11 +1503,34 @@ function onOnline(text, from, now) {
     for (const [, o] of near) {
         if (n >= OL_NEAR) break;
         const line = `\n${o.id}\t${o.blob}`;
-        if (Buffer.byteLength(out + line, 'utf8') > MAX_PACKET - 40) break;
+        if (Buffer.byteLength(out + line, 'utf8') > MAX_PACKET - 40) continue;     // 这一个放不下（带外观的长包）：下一拍再给，别挡后面的
         out += line; n++;
     }
     send(`${WP}O|${u.id}|${n}` + out, from);
     olStats.out++;
+}
+function onOnlineInvite(text, from, now) {
+    if (!ONLINE) return;
+    const f = text.split('|');
+    const u = olUsers.get(from);
+    if (!u || !u.ok || !sameToken(f[2] || '', u.tok)) { olStats.drop++; return; }
+    if (now - (u.invAt || 0) < 2000) { olStats.drop++; return; }
+    u.invAt = now;
+    const room = clean(f[3], 24), name = clean(f[4], 32);
+    if (!/^[\w-]{1,24}$/.test(room)) { olStats.drop++; return; }
+    const want = new Set(String(f[5] || '').split(',').map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0).slice(0, 8));
+    const r2 = (OL_RADIUS * 2) ** 2;
+    let sent = 0;
+    const set = olAreas.get(u.area);
+    if (set) for (const k of set) {
+        const o = olUsers.get(k);
+        if (!o || k === from || !want.has(o.id) || now - o.seen > OL_TTL) continue;
+        if ((o.x - u.x) ** 2 + (o.y - u.y) ** 2 > r2) continue;
+        send(`${WP}OI|${u.id}|${room}|${name}`, k);
+        sent++;
+    }
+    send(`${WS}|OLINVOK|${sent}`, from);
+    olStats.inv = (olStats.inv || 0) + sent;
 }
 function onlineSweep(now) {
     for (const [k, u] of olUsers) if (now - u.seen > OL_TTL) olForget(k);
@@ -1537,6 +1562,7 @@ function onMessage(buf, rinfo, rs) {
     if (!text.startsWith(`${WS}|`)) { stats.dropped++; return; }
     noteWire(from, isAlias, Date.now());
     if (text.startsWith(OL_HEAD)) { onOnline(text, from, Date.now()); return; }
+    if (text.startsWith(`${WS}|OLINV|`)) { onOnlineInvite(text, from, Date.now()); return; }
     if (text.startsWith(`${WS}|OLBYE|`)) { const u = olUsers.get(from); if (u && sameToken(text.split('|')[2] || '', u.tok)) olForget(from); return; }
     try {
         if (text.startsWith(`${WS}|PUSH\n`) || text === `${WS}|PUSH`) { onPush(text.split('\n').slice(1), from); return; }
