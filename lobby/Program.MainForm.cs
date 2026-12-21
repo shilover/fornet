@@ -384,7 +384,9 @@ namespace ForNet
             if (!EnsureRoomPolicy(text)) return;
             // "只观战"开着时点房间列表里没满的房间：以观战者身份进去；主机不认观战（或排位）就不加入、提示
             bool canWatch;
-            if (SpecCfg.NoQueue && IsMpTarget(text)) nextMpWatch = true;     // 新版房间：照常加入，进去后当"只看不上场"
+            bool play = nextJoinPlay; nextJoinPlay = false;     // 12-21 在线模式邀请：按上场进，不管"只观战"设置
+            if (play) { }
+            else if (SpecCfg.NoQueue && IsMpTarget(text)) nextMpWatch = true;     // 新版房间：照常加入，进去后当"只看不上场"
             else if (SpecCfg.NoQueue && roomWatch.TryGetValue(text, out canWatch))
             {
                 if (canWatch && Mode != "ranked") { Spectate(text); return; }
@@ -487,6 +489,7 @@ namespace ForNet
         int nextMpMax;          // 多人混战：下一次开的会话是多人房间（人数）/ 按多人加入；开完就清，之后普通开房 / 加入还是 1v1
         bool nextMpJoin;
         bool nextMpWatch;     // 下一次加入是"观战"（Spectate / 只观战点新版房间）
+        bool nextJoinPlay;    // 12-21 下一次加入按上场（在线模式的邀请：mpjoin play=1）
 
         // 房间列表 / 好友页里这一项是新版房间（多人 / 对决）：列表、房间号、watch: / room: 几种写法都认
         bool IsMpTarget(string text)

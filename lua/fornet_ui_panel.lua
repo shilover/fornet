@@ -75,11 +75,11 @@ CONSENT.TEXT = {
         en = { "UPnP opens a port mapping (UDP, the helper's port) on your router; it is removed when you turn it off." } },
     -- 12-21 在线模式（标题栏开关）：没在房间里时，同一张图、离得近、也开着的玩家互相看得到（只显示）
     online = { ver = 1,
-        zh = { "开着在线模式时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向、当前动作和外观（皮肤 / 武器）发给你填的大厅服务器；在房间里时只每秒发一次位置（标\"房间中\"），只为了能互相邀请。",
-               "服务器把这些转给同一张图、离你近、也开着在线模式的几位玩家（他们能看到你的角色和名字、能邀请你进房间，你也能邀请他们），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
+        zh = { "开着「附近」时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向、当前动作和外观（皮肤 / 武器）发给你填的大厅服务器；在房间里时只每秒发一次位置（标\"房间中\"），只为了能互相邀请。",
+               "服务器把这些转给同一张图、离你近、也开着「附近」的几位玩家（他们能看到你的角色和名字、能邀请你进房间，你也能邀请他们），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
                "只显示、不能互相攻击，也不会改你的存档；邀请要你点\"加入\"才会进房。随时在标题栏关掉；换了服务器地址会再问一次。" },
-        en = { "While online mode is on, the mod sends your name, map, position, facing, current move and look (outfit / weapons) to the lobby server you set, about 5 times a second; inside a room it only sends your position once a second (marked 'in a room') so invites still work.",
-               "The server passes them to a few nearby players on the same map who also have online mode on (they see your character and name and can invite you to a room, and you can invite them), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
+        en = { "While Nearby is on, the mod sends your name, map, position, facing, current move and look (outfit / weapons) to the lobby server you set, about 5 times a second; inside a room it only sends your position once a second (marked 'in a room') so invites still work.",
+               "The server passes them to a few nearby players on the same map who also have Nearby on (they see your character and name and can invite you to a room, and you can invite them), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
                "Display only: nobody can attack anyone and your save is not changed; you only enter a room if you choose Join. Turn it off any time from the title bar; you are asked again if the server address changes." } },
 }
 CONSENT.MODE_KEY = { lan = "lan", server = "server", bridge = "bridge_match" }     -- F4b：注册进来的方式（排位）经 U.addMode 加
@@ -105,7 +105,7 @@ CONSENT.PRIVACY_TAIL = {
            "This mod is a non-commercial, fan-made project: open source, free of charge, no paid services, contains no game assets, does not alter paid content or bypass any protection. It is not a product of the game developer or any platform holder and is unaffiliated with them. If the developer or a rights holder asks, the author will take it down or change it." } }
 CONSENT.PRIVACY_ORDER = { "play", "lan", "server", "online", "cfg_fetch", "upnp" }     -- F4b：排位的键由 U.addMode 插在 server 后面
 CONSENT.PRIVACY_TITLE = { play = { "联机对局", "Playing online" }, lan = { "局域网", "LAN" }, server = { "服务器大厅", "Lobby server" },
-                          cfg_fetch = { "获取服务器数值表", "Fetch the server table" }, upnp = { "UPnP", "UPnP" }, online = { "在线模式", "Online mode" } }
+                          cfg_fetch = { "获取服务器数值表", "Fetch the server table" }, upnp = { "UPnP", "UPnP" }, online = { "附近（显示附近的玩家）", "Nearby players" } }
 -- 面板"隐私说明"页：头 + 每项标题 + 文案 + 尾（每项是否已同意也标出来）
 -- 0.34 冒烟（11-12）：整页 60 多行超过鼠标面板的行数上限（后面的行连"撤回 / 返回"都画不出来），改成分页：第 1 页总说明、每项一页、最后一页本机留存 + 撤回
 function CONSENT.privacyPages()

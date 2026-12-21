@@ -60,6 +60,7 @@ namespace ForNet
                         if (!AutoBridge(target)) break;
                         if (Mode != "lan" && Mode != "server" && Mode != "bridge") { Warn(L.T("多人房间仅支持局域网、服务器大厅或桥接", "Multiplayer rooms only support LAN, Server Lobby or Bridge")); break; }
                         nextMpJoin = true;
+                        nextJoinPlay = d.TryGetValue("play", out v) && v == "1";     // 12-21 在线模式邀请：按上场进
                         if (Mode == "server")
                         {
                             Join(target, !(d.TryGetValue("remember", out v) && v == "0"));
