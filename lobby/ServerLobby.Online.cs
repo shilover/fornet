@@ -6,6 +6,7 @@
 // 本程序 → 游戏：管道的 ol_in.txt，st=<状态>\nme=<我的编号>\nn=<人数>\np<序号>=<编号>\t<状态>\n…（收到服务器回话就更新）
 //   + 收到的邀请 i<序号>=<邀请人编号>\t<房间号>\t<昵称>\t<收到时刻（本程序启动后的秒）>（留 600 秒）、inv=<上次邀请发出几个>@<序号>
 // 游戏 → 本程序：命令 olinv（room= / name= / ids=编号,编号,…）= 邀请附近的人进 room 这个房间（服务器只转给附近还在线的）
+// 游戏 → 本程序：命令 olsay（id=短语编号 / name=）= 大厅快捷短语（只传编号）；收到的写进 ol_in.txt s<序号>=<说话人编号>\t<编号>\t<昵称>\t<流水号>（留最近 8 条）
 // 只走管道：没连管道不写盘（不往硬盘高频写小文件），游戏那边没连管道也不会开在线模式。
 // 同意：要 consent_online（Lua 的确认页问）；安全模式（只本地）一律不发。
 using System;
@@ -42,6 +43,10 @@ namespace ForNet
         int invSeq, invSent = -1;
         class Inv { public int From; public string Room, Name; public DateTime At; }
         readonly List<Inv> invIn = new List<Inv>();
+        string sayOut;                 // 要发的一条 OLSAY 正文（编号|昵称，只留最新一条）
+        class Say { public int From, Id, Seq; public string Name; }
+        readonly List<Say> sayIn = new List<Say>();
+        int saySeq;
         static readonly DateTime T0 = DateTime.UtcNow;
         public const int InviteKeepSec = 600;     // 用户 12-21 定：同意的倒计时 600 秒
 
@@ -52,6 +57,16 @@ namespace ForNet
             if (room.Length == 0 || ids.Length == 0) return;
             if (name.Length > 32) name = name.Substring(0, 32);
             lock (invLock) { invOut = room + "|" + name + "|" + ids; invSeq++; }
+        }
+
+        // 命令线程调：大厅快捷短语（只传编号）
+        public void SayPhrase(string id, string name)
+        {
+            int n;
+            if (!int.TryParse((id ?? "").Trim(), out n) || n < 1 || n > 64) return;
+            name = Esc(name).Trim();
+            if (name.Length > 32) name = name.Substring(0, 32);
+            lock (invLock) sayOut = n + "|" + name;
         }
 
         public void Start()
@@ -105,6 +120,9 @@ namespace ForNet
             string io = null;
             lock (invLock) { if (invOut != null && tok.Length > 0) { io = invOut; invOut = null; } }
             if (io != null) { pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLINV|" + tok + "|" + io)); NetLog.W("在线模式：发邀请 " + io.Split('|')[0]); }
+            string so = null;
+            lock (invLock) { if (sayOut != null && tok.Length > 0) { so = sayOut; sayOut = null; } }
+            if (so != null) pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLSAY|" + tok + "|" + so));
             if (lastAns != DateTime.MinValue && (now - lastAns).TotalSeconds > 5) { Status = L.T("大厅服务器没回应", "No answer from the lobby server"); Near = 0; Push(gp, "noanswer", ""); lastAns = DateTime.MinValue; }
             else if (lastAns == DateTime.MinValue && Status == "") Status = L.T("正在连接", "Connecting");
         }
@@ -177,6 +195,20 @@ namespace ForNet
                         Push(gp, nearSt, nearBody);
                     }
                 }
+                else if (text.StartsWith(WireTag.P + "OS|"))
+                {
+                    var f = text.Split('|');
+                    int fromId, id;
+                    if (f.Length >= 4 && int.TryParse(f[1], out fromId) && int.TryParse(f[2], out id) && id >= 1 && id <= 64)
+                    {
+                        lock (invLock)
+                        {
+                            sayIn.Add(new Say { From = fromId, Id = id, Name = Esc(f[3]), Seq = ++saySeq });
+                            if (sayIn.Count > 8) sayIn.RemoveAt(0);
+                        }
+                        Push(gp, nearSt, nearBody);
+                    }
+                }
                 else if (text.StartsWith(WireTag.S + "|OLINVOK|"))
                 {
                     int n; int.TryParse(text.Split('|')[2], out n);
@@ -217,6 +249,9 @@ namespace ForNet
                     sb.Append('i').Append(++k).Append('=').Append(x.From).Append('\t').Append(x.Room).Append('\t').Append(x.Name).Append('\t')
                       .Append(((int)(x.At - T0).TotalSeconds).ToString()).Append('\n');
                 if (invSent >= 0) sb.Append("inv=").Append(invSent).Append('@').Append(invSeq).Append('\n');
+                int j = 0;
+                foreach (var x in sayIn)
+                    sb.Append('s').Append(++j).Append('=').Append(x.From).Append('\t').Append(x.Id).Append('\t').Append(x.Name).Append('\t').Append(x.Seq).Append('\n');
             }
             var s = sb.ToString();
             if (s == lastIn) return;
@@ -232,7 +267,7 @@ namespace ForNet
             CloseSock();
             Near = 0;
             Status = "";
-            lock (invLock) { invIn.Clear(); invOut = null; invSent = -1; }
+            lock (invLock) { invIn.Clear(); invOut = null; invSent = -1; sayIn.Clear(); sayOut = null; }
             var gp = string.IsNullOrEmpty(Dir) ? null : GamePipe.For(Dir);
             Push(gp, "off", "");
             NetLog.W("在线模式：停（" + why + "）");

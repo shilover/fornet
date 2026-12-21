@@ -1429,6 +1429,8 @@ function upstreamTick() {
 // 客户端 → <S>|OLBYE|<口令>：关掉了，马上忘
 // 客户端 → <S>|OLINV|<口令>|<房间号>|<昵称>|<编号,编号,…>：邀请附近的人进自己的房间（只发给同区域、半径 2 倍内、还在线的；每人 2 秒一次、一次最多 8 个）
 //   → 每个对方 <P>OI|<邀请人编号>|<房间号>|<昵称>；← 邀请人 <S>|OLINVOK|<发出几个>
+// 客户端 → <S>|OLSAY|<口令>|<短语编号 1–64>|<昵称>：大厅快捷短语（只传编号，不传文字；转给同区域、半径内、还在线的人；每人 2 秒一次）
+//   → 每个对方 <P>OS|<说话人编号>|<短语编号>|<昵称>
 // 没开 --online → <S>|ERR|-|noonline（按来源限速）
 const ONLINE = process.argv.includes('--online') || env('ONLINE') === '1';
 const OL_HEAD = `${WS}|OL|`;
@@ -1532,6 +1534,28 @@ function onOnlineInvite(text, from, now) {
     send(`${WS}|OLINVOK|${sent}`, from);
     olStats.inv = (olStats.inv || 0) + sent;
 }
+function onOnlineSay(text, from, now) {
+    if (!ONLINE) return;
+    const f = text.split('|');
+    const u = olUsers.get(from);
+    if (!u || !u.ok || !sameToken(f[2] || '', u.tok)) { olStats.drop++; return; }
+    if (now - (u.sayAt || 0) < 2000) { olStats.drop++; return; }
+    u.sayAt = now;
+    const id = Number(f[3]);
+    if (!Number.isInteger(id) || id < 1 || id > 64) { olStats.drop++; return; }
+    const name = clean(f[4], 32);
+    const r2 = OL_RADIUS ** 2;
+    let sent = 0;
+    const set = olAreas.get(u.area);
+    if (set) for (const k of set) {
+        const o = olUsers.get(k);
+        if (!o || k === from || now - o.seen > OL_TTL) continue;
+        if ((o.x - u.x) ** 2 + (o.y - u.y) ** 2 > r2) continue;
+        send(`${WP}OS|${u.id}|${id}|${name}`, k);
+        sent++;
+    }
+    olStats.say = (olStats.say || 0) + sent;
+}
 function onlineSweep(now) {
     for (const [k, u] of olUsers) if (now - u.seen > OL_TTL) olForget(k);
     for (const [k, t] of olTokRate) if (now - t.at > 10_000) olTokRate.delete(k);
@@ -1563,6 +1587,7 @@ function onMessage(buf, rinfo, rs) {
     noteWire(from, isAlias, Date.now());
     if (text.startsWith(OL_HEAD)) { onOnline(text, from, Date.now()); return; }
     if (text.startsWith(`${WS}|OLINV|`)) { onOnlineInvite(text, from, Date.now()); return; }
+    if (text.startsWith(`${WS}|OLSAY|`)) { onOnlineSay(text, from, Date.now()); return; }
     if (text.startsWith(`${WS}|OLBYE|`)) { const u = olUsers.get(from); if (u && sameToken(text.split('|')[2] || '', u.tok)) olForget(from); return; }
     try {
         if (text.startsWith(`${WS}|PUSH\n`) || text === `${WS}|PUSH`) { onPush(text.split('\n').slice(1), from); return; }
