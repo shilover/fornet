@@ -42,8 +42,8 @@ namespace ForNet
                 case "olinv":      // 12-21 在线模式：邀请附近的人进我现在的房间（room= / name= / ids=）
                     online.Invite(d.TryGetValue("room", out v) ? v : "", d.TryGetValue("name", out v) ? v : "", d.TryGetValue("ids", out v) ? v : "");
                     break;
-                case "olsay":      // 12-21 在线模式：大厅快捷短语（id= 短语编号 / name=），只传编号
-                    online.SayPhrase(d.TryGetValue("id", out v) ? v : "", d.TryGetValue("name", out v) ? v : "");
+                case "olsay":      // 12-21 在线模式：大厅快捷短语（ph= 短语编号 / name=；不用 id=，那是命令自己的编号），只传编号
+                    online.SayPhrase(d.TryGetValue("ph", out v) ? v : "", d.TryGetValue("name", out v) ? v : "");
                     break;
                 case "mphost":     // 多人混战 ②a：开多人房间（n = 连自己几个人，面板给 3–12）；局域网或服务器大厅
                     {

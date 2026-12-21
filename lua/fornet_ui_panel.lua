@@ -74,12 +74,15 @@ CONSENT.TEXT = {
         zh = { "UPnP 会在你的路由器上开一条端口映射（UDP，联机程序的端口），关掉时撤销。" },
         en = { "UPnP opens a port mapping (UDP, the helper's port) on your router; it is removed when you turn it off." } },
     -- 12-21 在线模式（标题栏开关）：没在房间里时，同一张图、离得近、也开着的玩家互相看得到（只显示）
-    online = { ver = 1,
-        zh = { "开着「附近」时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向、当前动作和外观（皮肤 / 武器）发给你填的大厅服务器；在房间里时只每秒发一次位置（标\"房间中\"），只为了能互相邀请。",
-               "服务器把这些转给同一张图、离你近、也开着「附近」的几位玩家（他们能看到你的角色和名字、能邀请你进房间，你也能邀请他们），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
+    -- 12-21 晚：改成大厅服务器只介绍、玩家之间直连（用户定），ver 2 会再问一次
+    online = { ver = 2,
+        zh = { "开着「附近」时，模组每秒约 1 次把你所在的地图和大概位置发给你填的大厅服务器；服务器只把同一张图、离你近、也开着「附近」的几位玩家互相介绍（给彼此的地址），不转发你的数据，不存盘，几秒没收到就忘。",
+               "之后你的昵称、位置、朝向、当前动作、外观（皮肤 / 武器）、邀请和快捷短语（只传编号）每秒约 5 次直接发给这几位玩家（在房间里时只每秒 1 次、标\"房间中\"），他们的也直接发给你。直连时附近的玩家能看到你的 IP 地址。",
+               "开了「隐藏我的 IP」时不和任何人直连，只能经桥接看到你的桥接好友（对方也只能这样看到你）；连不上的人互相看不到。",
                "只显示、不能互相攻击，也不会改你的存档；邀请要你点\"加入\"才会进房。随时在标题栏关掉；换了服务器地址会再问一次。" },
-        en = { "While Nearby is on, the mod sends your name, map, position, facing, current move and look (outfit / weapons) to the lobby server you set, about 5 times a second; inside a room it only sends your position once a second (marked 'in a room') so invites still work.",
-               "The server passes them to a few nearby players on the same map who also have Nearby on (they see your character and name and can invite you to a room, and you can invite them), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
+        en = { "While Nearby is on, the mod sends your map and rough position to the lobby server you set about once a second; the server only introduces a few nearby players on the same map who also have Nearby on to each other (giving each other's address). It does not relay your data, stores nothing and forgets you after a few seconds.",
+               "Your name, position, facing, current move, look (outfit / weapons), invites and quick phrases (numbers only) then go directly to those players about 5 times a second (once a second inside a room, marked 'in a room'), and theirs come directly to you. With a direct connection, nearby players can see your IP address.",
+               "With 'Hide my IP' on you connect to nobody directly: you can only see your bridge friends over the bridge (and they can only see you that way). Players who cannot connect do not see each other.",
                "Display only: nobody can attack anyone and your save is not changed; you only enter a room if you choose Join. Turn it off any time from the title bar; you are asked again if the server address changes." } },
 }
 CONSENT.MODE_KEY = { lan = "lan", server = "server", bridge = "bridge_match" }     -- F4b：注册进来的方式（排位）经 U.addMode 加
