@@ -4,7 +4,7 @@
 //
 // 游戏 → 本程序：管道 "U ol_out.txt"，内容 on=<0/1>\narea=<地图>\nx=<米>\ny=<米>\nb=<一行状态>\n（游戏约 5 次 / 秒更新，最新覆盖）
 // 本程序 → 游戏：管道的 ol_in.txt，st=<状态>\nme=<我的编号>\nn=<人数>\np<序号>=<编号>\t<状态>\n…（收到服务器回话就更新）
-//   + 收到的邀请 i<序号>=<邀请人编号>\t<房间号>\t<昵称>\t<收到时刻（本程序启动后的秒）>（留 60 秒）、inv=<上次邀请发出几个>@<序号>
+//   + 收到的邀请 i<序号>=<邀请人编号>\t<房间号>\t<昵称>\t<收到时刻（本程序启动后的秒）>（留 600 秒）、inv=<上次邀请发出几个>@<序号>
 // 游戏 → 本程序：命令 olinv（room= / name= / ids=编号,编号,…）= 邀请附近的人进 room 这个房间（服务器只转给附近还在线的）
 // 只走管道：没连管道不写盘（不往硬盘高频写小文件），游戏那边没连管道也不会开在线模式。
 // 同意：要 consent_online（Lua 的确认页问）；安全模式（只本地）一律不发。
@@ -36,14 +36,14 @@ namespace ForNet
         DateTime lastAns = DateTime.MinValue, sentAt = DateTime.MinValue;
         bool active;
         string nearBody = "", nearSt = "off";
-        // 邀请：发出去的排队（命令线程放、本线程发），收到的留 60 秒
+        // 邀请：发出去的排队（命令线程放、本线程发），收到的留 600 秒
         readonly object invLock = new object();
         string invOut;                 // 要发的一条 OLINV 正文（只留最新一条）
         int invSeq, invSent = -1;
         class Inv { public int From; public string Room, Name; public DateTime At; }
         readonly List<Inv> invIn = new List<Inv>();
         static readonly DateTime T0 = DateTime.UtcNow;
-        public const int InviteKeepSec = 60;
+        public const int InviteKeepSec = 600;     // 用户 12-21 定：同意的倒计时 600 秒
 
         // 命令线程调：邀请 ids 进 room（游戏那边已确认自己在这个房间里）
         public void Invite(string room, string name, string ids)
