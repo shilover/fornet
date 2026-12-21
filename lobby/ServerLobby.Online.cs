@@ -510,9 +510,12 @@ namespace ForNet
         }
 
         // ---------------------------------------------------------------- 桥接
+        DateTime bInitAt = DateTime.MinValue;
         bool BridgeWanted()
         {
-            return !inRoomNow && Bridge.RoomHold == 0 && Bridge.Ready && Bridge.MyId != 0 && (Consent.All || Consent.Has("bridge_match"));
+            if (inRoomNow || Bridge.RoomHold != 0 || !(Consent.All || Consent.Has("bridge_match")) || !Bridge.Available) return false;
+            if (!Bridge.Ready && (DateTime.UtcNow - bInitAt).TotalSeconds >= 10) { bInitAt = DateTime.UtcNow; Bridge.Init(); }     // 桥是用到才连（同房间）
+            return Bridge.Ready && Bridge.MyId != 0;
         }
 
         void BridgeStep(DateTime now)
