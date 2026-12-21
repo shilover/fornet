@@ -1429,6 +1429,8 @@ function upstreamTick() {
 //   口令对 → 回 <P>O|<我的编号>|<附近人数>\n<编号>\t<公网端点或 ->\t<局域网端点或 ->\t<这一对的口令>\t<对方隐藏 0/1>\n…
 //            （同区域、--online-radius 米内、最近 --online-near 个；任一方隐藏就不给地址；口令两边算出来一样，服务器不用记）
 // 客户端 → <S>|OLBYE|<口令>：关掉了，马上忘
+// 客户端 → <S>|OLBR|<口令>|<对方编号>|<我的桥接平台账号>：和对方打洞没通，把自己的桥接账号交给他一次（只转给同区域、半径 2 倍内、
+//   还在线、双方都不隐藏的；每人每秒 2 次）→ 对方 <P>OB|<我的编号>|<账号>。服务器只转、不记（0.34 总原则：服务器不存平台标识）
 // 没开 --online → <S>|ERR|-|noonline（按来源限速）
 const ONLINE = process.argv.includes('--online') || env('ONLINE') === '1';
 const OL_HEAD = `${WS}|OL|`;
@@ -1517,6 +1519,26 @@ function onOnline(text, from, now) {
     send(`${WP}O|${u.id}|${n}` + out, from);
     olStats.out++;
 }
+function onOnlineBridge(text, from, now) {
+    if (!ONLINE) return;
+    const f = text.split('|');
+    const u = olUsers.get(from);
+    if (!u || !u.ok || u.hide || !sameToken(f[2] || '', u.tok)) { olStats.drop++; return; }
+    if (now - (u.brWin || 0) >= 1000) { u.brWin = now; u.brN = 0; }
+    if (++u.brN > 2) { olStats.drop++; return; }
+    const to = Number(f[3]), sid = String(f[4] || '');
+    if (!Number.isInteger(to) || !/^\d{1,20}$/.test(sid)) { olStats.drop++; return; }
+    const set = olAreas.get(u.area);
+    const r2 = (OL_RADIUS * 2) ** 2;
+    if (set) for (const k of set) {
+        const o = olUsers.get(k);
+        if (!o || o.id !== to || k === from || o.hide || now - o.seen > OL_TTL) continue;
+        if ((o.x - u.x) ** 2 + (o.y - u.y) ** 2 > r2) break;
+        send(`${WP}OB|${u.id}|${sid}`, k);
+        olStats.br = (olStats.br || 0) + 1;
+        break;
+    }
+}
 function onlineSweep(now) {
     for (const [k, u] of olUsers) if (now - u.seen > OL_TTL) olForget(k);
     for (const [k, t] of olTokRate) if (now - t.at > 10_000) olTokRate.delete(k);
@@ -1547,6 +1569,7 @@ function onMessage(buf, rinfo, rs) {
     if (!text.startsWith(`${WS}|`)) { stats.dropped++; return; }
     noteWire(from, isAlias, Date.now());
     if (text.startsWith(OL_HEAD)) { onOnline(text, from, Date.now()); return; }
+    if (text.startsWith(`${WS}|OLBR|`)) { onOnlineBridge(text, from, Date.now()); return; }
     if (text.startsWith(`${WS}|OLBYE|`)) { const u = olUsers.get(from); if (u && sameToken(text.split('|')[2] || '', u.tok)) olForget(from); return; }
     try {
         if (text.startsWith(`${WS}|PUSH\n`) || text === `${WS}|PUSH`) { onPush(text.split('\n').slice(1), from); return; }

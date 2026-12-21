@@ -43,6 +43,18 @@ namespace ForNet
         static volatile bool presenceOk;      // 0.34：玩家开了"在最近里显示 " + Bridge.Svc + " 好友"且没隐身时才写富状态 / 读好友（桥命令 R）
         public static Action<uint, int, ulong> OnConnStatus = delegate { };       // 只有当前的 BridgeLink 订阅
 
+        // 12-21 附近模式：桥接只开得了一个监听口，房间和附近模式不能同时用。附近模式只在"不在任何房间"时才拿桥接（RoomHold == 0），
+        // 房间要用桥接（BridgeLink / 多人房按需升级）先 RoomTake：同步叫附近模式让出（关连接、关监听、清收包队列），用完 RoomDrop
+        public static int RoomHold;
+        public static Action<string> SideRelease;
+        public static void RoomTake(string why)
+        {
+            Interlocked.Increment(ref RoomHold);
+            var f = SideRelease;
+            if (f != null) try { f(why); } catch (Exception) { }
+        }
+        public static void RoomDrop() { if (Interlocked.Decrement(ref RoomHold) < 0) Interlocked.Exchange(ref RoomHold, 0); }
+
         // 连接诊断：和游戏里的桥接 DLL 写同一个 net\steam_conn.log（桥那边带 [桥]，这边带 [联机]），只在事件发生时写一行。
         // 两边可能同时写：都用共享读写打开、追加
         public static string LogDir = "";
@@ -844,12 +856,16 @@ namespace ForNet
             }
         }
 
+        bool roomHeld;     // 12-21 占着桥接（附近模式让出了），Close 时还回去
+
         public BridgeLink(ulong hostId, string fRemote) : this(hostId, new RemoteOut(fRemote)) { }
 
         public BridgeLink(ulong hostId, RemoteOut outq)
         {
             this.outq = outq;
             host = hostId == 0;
+            Bridge.RoomTake("桥接房间");     // 12-21 附近模式先让出桥接
+            roomHeld = true;
             lock (Bridge.Data) Bridge.Data.Clear();
             Bridge.OnConnStatus = OnStatus;
             if (host)
@@ -1469,6 +1485,7 @@ namespace ForNet
                 try { Thread.Sleep(30); } catch (Exception) { }
             }
             Bridge.OnConnStatus = delegate { };
+            if (roomHeld) { roomHeld = false; Bridge.RoomDrop(); }
             var c = conn;
             if (c != 0) Bridge.Close(c, true);
             lock (peers.SyncRoot)

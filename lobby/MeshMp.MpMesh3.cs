@@ -792,6 +792,7 @@ namespace ForNet
         void EnsureBuConnHandler()
         {
             if (buSub) return;
+            Bridge.RoomTake("多人房按需升级桥接");     // 12-21 附近模式先让出桥接
             Bridge.OnConnStatus += OnBuConnStatus;
             buSub = true;
         }
@@ -946,7 +947,7 @@ namespace ForNet
                     ClosePeerBridge(p);
                 }
             }
-            if (buSub) { Bridge.OnConnStatus -= OnBuConnStatus; buSub = false; }
+            if (buSub) { Bridge.OnConnStatus -= OnBuConnStatus; buSub = false; Bridge.RoomDrop(); }
             if (buListening) { try { Bridge.Unlisten(); } catch (Exception) { } buListening = false; }
         }
 

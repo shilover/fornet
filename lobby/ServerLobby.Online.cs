@@ -15,6 +15,12 @@
 //   <P>OD|<我的编号>|<口令>\n<一行状态>   状态，约 5 次 / 秒
 //   <P>OI|<我的编号>|<口令>|<房间号>|<昵称>   邀请
 //   <P>OS|<我的编号>|<口令>|<短语编号>|<昵称>  快捷短语
+// 桥接兜底（12-21 用户定：打洞不通先走桥接，桥接也不通就互相看不到；开了隐藏 IP 不碰服务器、只经桥接连好友）：
+//   附近模式不在房间里时独占桥接（Bridge.RoomTake / SideRelease：房间要用就当场让出），监听虚拟端口 OnlineVPort（不是房间的 27015）。
+//   好友：正在玩同一个游戏的好友，桥接平台账号大的一方去连，小的一方只收；对方没开附近 / 在房间里就连不上，过一会再试。
+//   陌生人（不隐藏、打洞 6 秒还没通）：经服务器 OLBR 把自己的桥接平台账号交给对方一次（服务器只转、不记），双方都交过、账号大的去连。
+//   桥接上的包：<P>BH|<我的服务器编号或 0>  <P>BD|<地图>|<x 米>|<y 米>\n<一行状态>  <P>BI|<房间号>|<昵称>  <P>BS|<短语编号>|<昵称>
+//   桥接来的人只在同一张图、RadiusM 米内才列给游戏；和直连通了的同一个人（服务器编号一样）只列直连那份。
 // 只走管道：没连管道不写盘（不往硬盘高频写小文件），游戏那边没连管道也不会开在线模式。
 // 同意：要 consent_online（Lua 的确认页问）；安全模式（只本地）一律不发。
 using System;
@@ -34,6 +40,10 @@ namespace ForNet
         public const int StaleSec = 3;          // 这么久没收到对方状态就不列
         public const int ForgetSec = 6;         // 服务器不再介绍、也这么久没收到对方的包就忘掉
         public const int MaxPeers = 8;
+        public const int OnlineVPort = 27090;   // 附近模式的桥接虚拟端口（房间用 27015 起；自检用 27099）
+        public const int RadiusM = 150;         // 桥接来的人多远以内才列（同服务器 --online-radius 默认）
+        public const int PunchGiveUpSec = 6;    // 打洞这么久还没通就试桥接
+        public const int BridgeIdBase = 1500000000;     // 桥接来的人给游戏的编号从这里起（服务器编号不会到这么大）
         public volatile string Server = "", Dir = "";
         public volatile bool Allowed;          // 主程序每轮写：同意过 online、不是安全模式
         public volatile string Status = "";    // 给面板（lobby.txt olst=）
@@ -56,10 +66,36 @@ namespace ForNet
             public string Tok = "";
             public IPEndPoint Pub, Lan, Ep;    // 服务器介绍的公网 / 局域网端点；Ep = 真正通了的那个
             public bool Hidden, Ok;
-            public DateTime IntroAt, RxAt = DateTime.MinValue, HelloAt = DateTime.MinValue, BlobAt = DateTime.MinValue;
+            public DateTime IntroAt, FirstAt = DateTime.UtcNow, RxAt = DateTime.MinValue, HelloAt = DateTime.MinValue, BlobAt = DateTime.MinValue;
             public string Blob = "";
         }
         readonly Dictionary<int, Peer> peers = new Dictionary<int, Peer>();
+
+        // ---- 桥接
+        class BPeer
+        {
+            public ulong Sid;
+            public uint H;
+            public bool Conn, Out;
+            public int Show, Oid;                 // 给游戏的编号；对方的服务器编号（BH 报的）
+            public string Area = "", Blob = "";
+            public int X, Y;
+            public DateTime At = DateTime.UtcNow, BlobAt = DateTime.MinValue;
+        }
+        readonly object bLock = new object();
+        bool bOwned;
+        uint bListen;
+        readonly Dictionary<uint, BPeer> bByH = new Dictionary<uint, BPeer>();
+        readonly Dictionary<ulong, int> bShow = new Dictionary<ulong, int>();      // 平台账号 → 给游戏的编号（这次启动内固定）
+        readonly Dictionary<ulong, DateTime> bTried = new Dictionary<ulong, DateTime>();
+        readonly Dictionary<ulong, int> bExpect = new Dictionary<ulong, int>();    // 经服务器交换过账号的陌生人 → 他的服务器编号
+        readonly Dictionary<int, DateTime> brAsked = new Dictionary<int, DateTime>();
+        HashSet<ulong> friendSet = new HashSet<ulong>();
+        List<ulong> friendList = new List<ulong>();
+        DateTime friendsAt = DateTime.MinValue;
+        string myArea = "";
+        int myX, myY;
+        bool inRoomNow;
 
         // 邀请 / 短语：命令线程放、本线程发；收到的留着给游戏
         readonly object qLock = new object();
@@ -127,17 +163,31 @@ namespace ForNet
             string v;
             bool on = Allowed && want != null && want.TryGetValue("on", out v) && v == "1" && !string.IsNullOrWhiteSpace(Server);
             if (!on) { if (active) Leave("游戏那边关了 / 暂停"); return; }
-            if (!Open()) return;
             active = true;
             hideNow = MpMesh.HideIpPref;
-            Drain(gp);
             var now = DateTime.UtcNow;
             string area, x, y, b;
             want.TryGetValue("area", out area); want.TryGetValue("x", out x); want.TryGetValue("y", out y); want.TryGetValue("b", out b);
             blob = Esc(b ?? "");
             if (Kv.Utf8.GetByteCount(blob) > 1100) blob = "";
+            inRoomNow = blob.Contains(";r=1");
             int ix, iy;
-            if (!string.IsNullOrEmpty(area) && int.TryParse(x, out ix) && int.TryParse(y, out iy) && (now - beatAt).TotalMilliseconds >= BeatMs)
+            bool okX = int.TryParse(x, out ix), okY = int.TryParse(y, out iy);
+            bool posOk = !string.IsNullOrEmpty(area) && okX && okY;
+            myArea = Esc(area ?? ""); myX = ix; myY = iy;
+            BridgeStep(now);
+            if (hideNow)
+            {
+                // 隐藏 IP：不和服务器说话、不直连任何人，只经桥接连好友
+                if (sock != null) { try { if (tok.Length > 0) pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLBYE|" + tok)); } catch (Exception) { } CloseSock(); }
+                nearSt = "ok";
+                if ((now - sendAt).TotalMilliseconds >= SendMs) { sendAt = now; BridgeSend(); SendQueued(); }
+                if ((now - pushAt).TotalMilliseconds >= 100) { pushAt = now; Push(gp, nearSt); }
+                return;
+            }
+            if (!Open()) { if ((now - pushAt).TotalMilliseconds >= 100) { pushAt = now; Push(gp, nearSt); } return; }
+            Drain(gp);
+            if (posOk && (now - beatAt).TotalMilliseconds >= BeatMs)
             {
                 beatAt = now;
                 var text = WireTag.S + "|OL|" + (tok.Length > 0 ? tok : "-") + "|" + Esc(area) + "|" + ix + "|" + iy + "|"
@@ -147,11 +197,13 @@ namespace ForNet
                 else if (lastAns == DateTime.MinValue && Status == "") Status = L.T("正在连接", "Connecting");
             }
             Punch(now);
-            if ((now - sendAt).TotalMilliseconds >= SendMs && tok.Length > 0)
+            AskBridge(now);
+            if ((now - sendAt).TotalMilliseconds >= SendMs)
             {
                 sendAt = now;
-                if (blob.Length > 0)
+                if (blob.Length > 0 && tok.Length > 0)
                     foreach (var p in peers.Values) if (p.Ok) PeerSend(p, WireTag.P + "OD|" + myId + "|" + p.Tok + "\n" + blob);
+                BridgeSend();
                 SendQueued();
             }
             Forget(now);
@@ -220,8 +272,9 @@ namespace ForNet
                     foreach (var s in f[2].Split(','))
                     {
                         int id; Peer p;
-                        if (!int.TryParse(s.Trim(), out id) || !peers.TryGetValue(id, out p) || !p.Ok) continue;
-                        PeerSend(p, WireTag.P + "OI|" + myId + "|" + p.Tok + "|" + f[0] + "|" + f[1]);
+                        if (!int.TryParse(s.Trim(), out id)) continue;
+                        if (peers.TryGetValue(id, out p) && p.Ok) PeerSend(p, WireTag.P + "OI|" + myId + "|" + p.Tok + "|" + f[0] + "|" + f[1]);
+                        else if (!BridgeSendTo(id, WireTag.P + "BI|" + f[0] + "|" + f[1])) continue;
                         sent++;
                         if (sent >= MaxPeers) break;
                     }
@@ -229,7 +282,10 @@ namespace ForNet
                 NetLog.W("在线模式：发邀请（房间 " + f[0] + "）给 " + sent + " 人");
             }
             if (so != null)
+            {
                 foreach (var p in peers.Values) if (p.Ok) PeerSend(p, WireTag.P + "OS|" + myId + "|" + p.Tok + "|" + so);
+                BridgeSendAll(WireTag.P + "BS|" + so);
+            }
         }
 
         void Forget(DateTime now)
@@ -298,6 +354,14 @@ namespace ForNet
                     if (lan != null) p.Lan = NetBind.Norm(lan);
                 }
                 nearSt = "ok";
+            }
+            else if (text.StartsWith(WireTag.P + "OB|"))
+            {
+                // 打洞不通的陌生人经服务器交来的桥接平台账号：记下（只这次启动内），账号大的一方去连
+                var f = text.Split('|');
+                int fromId; ulong sid;
+                if (f.Length >= 3 && int.TryParse(f[1], out fromId) && ulong.TryParse(f[2], out sid) && sid != 0 && peers.ContainsKey(fromId))
+                    lock (bLock) { bExpect[sid] = fromId; }
             }
             else if (text.StartsWith(WireTag.S + "|ERR|-|noonline"))
             {
@@ -372,6 +436,15 @@ namespace ForNet
             int i = 0, wait = 0;
             var ids = new List<int>(peers.Keys);
             ids.Sort();
+            var viaBridge = new HashSet<int>();
+            var bl = new List<BPeer>();
+            lock (bLock)
+                foreach (var bp in bByH.Values)
+                {
+                    if (!bp.Conn || bp.Blob.Length == 0 || (now - bp.BlobAt).TotalSeconds > StaleSec) continue;
+                    if (bp.Area != myArea || (long)(bp.X - myX) * (bp.X - myX) + (long)(bp.Y - myY) * (bp.Y - myY) > (long)RadiusM * RadiusM) continue;
+                    bl.Add(bp);
+                }
             foreach (var id in ids)
             {
                 var p = peers[id];
@@ -380,11 +453,23 @@ namespace ForNet
                     i++;
                     sb.Append('p').Append(i).Append('=').Append(p.Id).Append('\t').Append(p.Blob).Append('\n');
                 }
-                else if ((now - p.IntroAt).TotalSeconds <= ForgetSec) wait++;
+                else if ((now - p.IntroAt).TotalSeconds <= ForgetSec)
+                {
+                    bool covered = false;
+                    foreach (var bp in bl) if (bp.Oid == p.Id) covered = true;
+                    if (!covered) wait++;
+                }
+            }
+            foreach (var bp in bl)
+            {
+                if (bp.Oid != 0) { Peer dp; if (peers.TryGetValue(bp.Oid, out dp) && dp.Ok && (now - dp.BlobAt).TotalSeconds <= StaleSec) continue; }     // 直连也通了：只列直连那份
+                i++;
+                sb.Append('p').Append(i).Append('=').Append(bp.Show).Append('\t').Append(bp.Blob).Append('\n');
             }
             Near = i;
             if (st == "ok")
-                Status = hideNow ? L.T("隐藏 IP：只能看到桥接好友（还没做）", "Hidden IP: bridge friends only (not yet)")
+                Status = hideNow ? (bOwned ? string.Format(L.T("隐藏 IP：只连桥接好友，附近 {0} 人", "Hidden IP: bridge friends only, {0} nearby"), i)
+                                           : L.T("隐藏 IP：只连桥接好友（桥接现在用不了）", "Hidden IP: bridge friends only (bridge unavailable now)"))
                        : i > 0 ? string.Format(L.T("附近 {0} 人", "{0} nearby"), i) + (wait > 0 ? string.Format(L.T("，{0} 人连不上", ", {0} unreachable"), wait) : "")
                        : wait > 0 ? string.Format(L.T("附近 {0} 人连不上", "{0} nearby unreachable"), wait) : L.T("在线（附近没人）", "Online (nobody nearby)");
             var head = new StringBuilder();
@@ -414,6 +499,7 @@ namespace ForNet
             active = false;
             if (sock != null && tok.Length > 0) try { pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLBYE|" + tok)); } catch (Exception) { }
             CloseSock();
+            ReleaseBridge("附近模式停了");
             Near = 0;
             Status = "";
             lock (qLock) { invIn.Clear(); invOut = null; invSent = -1; sayIn.Clear(); sayOut = null; }
@@ -421,6 +507,205 @@ namespace ForNet
             nearSt = "off";
             Push(gp, "off");
             NetLog.W("在线模式：停（" + why + "）");
+        }
+
+        // ---------------------------------------------------------------- 桥接
+        bool BridgeWanted()
+        {
+            return !inRoomNow && Bridge.RoomHold == 0 && Bridge.Ready && Bridge.MyId != 0 && (Consent.All || Consent.Has("bridge_match"));
+        }
+
+        void BridgeStep(DateTime now)
+        {
+            if (!BridgeWanted()) { if (bOwned) ReleaseBridge(inRoomNow ? "进了房间" : "桥接现在用不了 / 房间要用"); return; }
+            lock (bLock)
+            {
+                if (!bOwned)
+                {
+                    if (Bridge.RoomHold != 0) return;
+                    Bridge.SideRelease = ReleaseBridge;
+                    Bridge.OnConnStatus = OnBStatus;
+                    lock (Bridge.Data) Bridge.Data.Clear();
+                    bListen = Bridge.Listen(OnlineVPort);
+                    Bridge.SetHosting(false);      // 桥开监听时会把富状态写成"在开房"，附近模式不算开房
+                    bOwned = true;
+                    NetLog.W("在线模式：拿到桥接（监听虚拟端口 " + OnlineVPort + (bListen != 0 ? "）" : "，监听失败，只能去连别人）"));
+                }
+            }
+            // 连接状态 → OnBStatus、收包：都在 bLock 里做，房间这时 RoomTake 会等这一轮做完再拿走（不会抢到房间的包）
+            lock (bLock)
+            {
+                if (!bOwned) return;
+                Bridge.Pump();
+                BridgeDrain(now);
+            }
+            // 好友：5 秒刷一次正在玩同一个游戏的好友；账号大的一方去连，没连上 10 秒后再试
+            if ((now - friendsAt).TotalSeconds >= 5)
+            {
+                friendsAt = now;
+                var fl = Bridge.FriendsInGame();
+                var set = new HashSet<ulong>(); var list = new List<ulong>();
+                foreach (var f in fl) { ulong id; if (ulong.TryParse(f[0], out id) && id != 0 && f[2] != "1") { set.Add(id); list.Add(id); } }     // 在开房的好友不连（他的桥接给房间用）
+                lock (bLock) { friendSet = set; friendList = list; }
+            }
+            var want = new List<ulong>();
+            lock (bLock)
+            {
+                foreach (var id in friendList) want.Add(id);
+                if (!hideNow) foreach (var id in bExpect.Keys) if (!want.Contains(id)) want.Add(id);
+            }
+            foreach (var sid in want)
+            {
+                if (sid == Bridge.MyId || Bridge.MyId < sid) continue;      // 账号小的一方只收
+                bool have = false;
+                lock (bLock) foreach (var bp in bByH.Values) if (bp.Sid == sid) have = true;
+                DateTime t;
+                if (have || (bTried.TryGetValue(sid, out t) && (now - t).TotalSeconds < 10)) continue;
+                bTried[sid] = now;
+                uint h = Bridge.ConnectP2P(sid, OnlineVPort);
+                if (h == 0) continue;
+                lock (bLock) bByH[h] = new BPeer { Sid = sid, H = h, Out = true, Show = ShowId(sid) };
+            }
+        }
+
+        int ShowId(ulong sid)
+        {
+            int v;
+            lock (bLock) { if (!bShow.TryGetValue(sid, out v)) { v = BridgeIdBase + bShow.Count + 1; bShow[sid] = v; } }
+            return v;
+        }
+
+        void OnBStatus(uint h, int st, ulong who)
+        {
+            BPeer bp;
+            lock (bLock) bByH.TryGetValue(h, out bp);
+            if (bp == null)
+            {
+                if (st != Bridge.StConnecting) return;
+                bool ok;
+                lock (bLock) ok = bOwned && (friendSet.Contains(who) || (!hideNow && bExpect.ContainsKey(who)));
+                if (!ok) { Bridge.Close(h, false); return; }      // 只收好友 / 经服务器交换过账号的人
+                if (!Bridge.Accept(h)) { Bridge.Close(h, false); return; }
+                lock (bLock) bByH[h] = new BPeer { Sid = who, H = h, Show = ShowId(who) };
+                return;
+            }
+            if (st == Bridge.StConnected && !bp.Conn)
+            {
+                bp.Conn = true;
+                Bridge.SendTo(h, Kv.Utf8.GetBytes(WireTag.P + "BH|" + myId), 1);
+                NetLog.W("在线模式：和桥接对方 " + bp.Show + " 连通了");
+            }
+            else if (st == Bridge.StClosedByPeer || st == Bridge.StProblem || st < 0)
+            {
+                lock (bLock) bByH.Remove(h);
+                Bridge.Close(h, false);
+            }
+        }
+
+        void BridgeDrain(DateTime now)
+        {
+            while (true)
+            {
+                KeyValuePair<uint, byte[]> m;
+                lock (Bridge.Data) { if (Bridge.Data.Count == 0) break; m = Bridge.Data.Dequeue(); }
+                BPeer bp;
+                lock (bLock) bByH.TryGetValue(m.Key, out bp);
+                if (bp == null) continue;
+                if (!bp.Conn) bp.Conn = true;
+                var text = Kv.Utf8.GetString(m.Value);
+                int nl = text.IndexOf('\n');
+                var head = (nl < 0 ? text : text.Substring(0, nl)).Split('|');
+                var kind = head[0];
+                if (kind == WireTag.P + "BH" && head.Length >= 2) { int o; if (int.TryParse(head[1], out o)) bp.Oid = o; }
+                else if (kind == WireTag.P + "BD" && head.Length >= 4 && nl > 0)
+                {
+                    int bx, by;
+                    if (!int.TryParse(head[2], out bx) || !int.TryParse(head[3], out by)) continue;
+                    bp.Area = Esc(head[1]); bp.X = bx; bp.Y = by;
+                    bp.Blob = Esc(text.Substring(nl + 1)); bp.BlobAt = now;
+                }
+                else if (kind == WireTag.P + "BI" && head.Length >= 3)
+                {
+                    var room = Esc(head[1]).Trim();
+                    if (room.Length == 0 || room.Length > 24) continue;
+                    lock (qLock)
+                    {
+                        invIn.RemoveAll(x => x.From == bp.Show || (now - x.At).TotalSeconds > InviteKeepSec);
+                        invIn.Add(new Inv { From = bp.Show, Room = room, Name = Esc(head[2]), At = now });
+                        if (invIn.Count > 8) invIn.RemoveAt(0);
+                    }
+                    NetLog.W("在线模式：经桥接收到邀请（房间 " + room + "）");
+                }
+                else if (kind == WireTag.P + "BS" && head.Length >= 3)
+                {
+                    int ph;
+                    if (!int.TryParse(head[1], out ph) || ph < 1 || ph > 64) continue;
+                    lock (qLock)
+                    {
+                        sayIn.Add(new Say { From = bp.Show, Id = ph, Name = Esc(head[2]), Seq = ++saySeq });
+                        if (sayIn.Count > 8) sayIn.RemoveAt(0);
+                    }
+                }
+            }
+        }
+
+        void BridgeSend()
+        {
+            if (!bOwned || blob.Length == 0 || myArea.Length == 0) return;
+            BridgeSendAll(WireTag.P + "BD|" + myArea + "|" + myX + "|" + myY + "\n" + blob);
+        }
+
+        void BridgeSendAll(string text)
+        {
+            if (!bOwned) return;
+            var bytes = Kv.Utf8.GetBytes(text);
+            if (bytes.Length > 1200) return;
+            List<uint> hs = new List<uint>();
+            lock (bLock) foreach (var bp in bByH.Values) if (bp.Conn) hs.Add(bp.H);
+            foreach (var h in hs) Bridge.SendTo(h, bytes, 1);
+        }
+
+        bool BridgeSendTo(int show, string text)
+        {
+            if (!bOwned) return false;
+            uint h = 0;
+            lock (bLock) foreach (var bp in bByH.Values) if (bp.Conn && bp.Show == show) h = bp.H;
+            if (h == 0) return false;
+            Bridge.SendTo(h, Kv.Utf8.GetBytes(text), 1);
+            return true;
+        }
+
+        // 打洞 PunchGiveUpSec 秒还没通的陌生人（不隐藏、对方也不隐藏）：经服务器把自己的桥接平台账号交给他一次（20 秒内不重复）
+        void AskBridge(DateTime now)
+        {
+            if (!bOwned || hideNow || tok.Length == 0 || Bridge.MyId == 0) return;
+            foreach (var p in peers.Values)
+            {
+                if (p.Ok || p.Hidden || (now - p.IntroAt).TotalSeconds > 2 || (now - p.FirstAt).TotalSeconds < PunchGiveUpSec) continue;
+                DateTime t;
+                if (brAsked.TryGetValue(p.Id, out t) && (now - t).TotalSeconds < 20) continue;
+                brAsked[p.Id] = now;
+                pick.SendQuery(sock, Kv.Utf8.GetBytes(WireTag.S + "|OLBR|" + tok + "|" + p.Id + "|" + Bridge.MyId));
+                NetLog.W("在线模式：和 #" + p.Id + " 打洞没通，经服务器交换桥接账号");
+            }
+        }
+
+        // 让出桥接：关连接、关监听、清收包队列（房间要用 / 附近模式停了 / 进了房间）。Bridge.RoomTake 会在别的线程同步调这里
+        void ReleaseBridge(string why)
+        {
+            lock (bLock)
+            {
+                if (!bOwned) return;
+                bOwned = false;
+                if (Bridge.SideRelease == (Action<string>)ReleaseBridge) Bridge.SideRelease = null;
+                Bridge.OnConnStatus = delegate { };
+                foreach (var h in bByH.Keys) try { Bridge.Close(h, false); } catch (Exception) { }
+                bByH.Clear();
+                bTried.Clear();
+                if (bListen != 0) { try { Bridge.Unlisten(); } catch (Exception) { } bListen = 0; }
+                lock (Bridge.Data) Bridge.Data.Clear();
+            }
+            NetLog.W("在线模式：让出桥接（" + why + "）");
         }
 
         void CloseSock()
