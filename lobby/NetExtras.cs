@@ -834,7 +834,7 @@ namespace ForNet
             if (All) return true;
             if (file == null) return false;
             if (!HasRaw(key) && !(key.StartsWith("bridge_") && HasRaw("steam_" + key.Substring(7)))) return false;     // F4c-2：0.34 写的 consent_steam_* 照认
-            if (key == "server" || key == "ranked")     // 0.34：换了服务器地址 = 另一台，上次的同意不算
+            if (key == "server" || key == "ranked" || key == "online")     // 0.34：换了服务器地址 = 另一台，上次的同意不算
             {
                 string a; var want = (ServerAddr ?? "").Trim().ToLowerInvariant();
                 return addrs.TryGetValue(key, out a) && (a == "*" || (a == want && want.Length > 0));     // "*" = Lua grantAll（测试 / 安全模式重置）

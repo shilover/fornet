@@ -1420,6 +1420,98 @@ function upstreamTick() {
     }
 }
 
+// ---------------------------------------------------------------- 在线模式（12-21，默认关：--online 才开）
+// 玩家没在房间里时开着"在线模式"：同一张图、离得近、也开着的玩家互相看得到（只显示，不打）。
+// 只经服务器转发，不打洞、不把对方的 IP 给任何人；服务器不存盘，5 秒没包就忘。
+// 客户端 → <S>|OL|<口令或 ->|<区域>|<x>|<y>\n<一行状态>（约 5 次 / 秒；区域 = 游戏给的地图名，x / y = 米，状态是游戏自己的不透明文本）
+//   口令对不上（新来的 / 换了端口）→ 回 <S>|OLTOK|<口令>|<编号>，带上口令再发才算数（防伪造来源、防反射）
+//   口令对 → 回 <P>O|<我的编号>|<附近人数>\n<编号>\t<状态>\n…（同区域、--online-radius 米内、最近 --online-near 个）
+// 客户端 → <S>|OLBYE|<口令>：关掉了，马上忘
+// 没开 --online → <S>|ERR|-|noonline（按来源限速）
+const ONLINE = process.argv.includes('--online') || env('ONLINE') === '1';
+const OL_HEAD = `${WS}|OL|`;
+const OL_NEAR = Math.max(1, Math.min(16, Number(arg('--online-near', env('ONLINE_NEAR') || 8)) || 8));
+const OL_RADIUS = Math.max(10, Number(arg('--online-radius', env('ONLINE_RADIUS') || 150)) || 150);
+const OL_MAX = Math.max(10, Number(arg('--online-max', env('ONLINE_MAX') || 2000)) || 2000);
+const OL_TTL = 5_000;
+const OL_RATE = 12;               // 每个端点每秒最多几包（客户端 5 包 / 秒，留余量）
+const OL_BLOB = 300;              // 一行状态最长多少字节（超了截断）
+const olUsers = new Map();        // 端点 → { id, tok, area, x, y, blob, seen, ok, win, n }
+const olAreas = new Map();        // 区域 → Set(端点)
+const olTokRate = new Map();      // 端点 → { at, n }：发口令的限速
+let olNextId = 1;
+const olStats = { in: 0, out: 0, drop: 0 };
+function olSetArea(u, from, area) {
+    if (u.area === area) return;
+    if (u.area !== undefined) { const set = olAreas.get(u.area); if (set) { set.delete(from); if (!set.size) olAreas.delete(u.area); } }
+    u.area = area;
+    let set = olAreas.get(area);
+    if (!set) { set = new Set(); olAreas.set(area, set); }
+    set.add(from);
+}
+function olForget(from) {
+    const u = olUsers.get(from);
+    if (!u) return;
+    const set = olAreas.get(u.area);
+    if (set) { set.delete(from); if (!set.size) olAreas.delete(u.area); }
+    olUsers.delete(from);
+}
+function onOnline(text, from, now) {
+    olStats.in++;
+    if (!ONLINE) { if (rateOk(from, 'noonline', 5_000, now)) send(`${WS}|ERR|-|noonline`, from); return; }
+    const nl = text.indexOf('\n');
+    const head = (nl < 0 ? text : text.slice(0, nl)).split('|');
+    const blob = clean(nl < 0 ? '' : text.slice(nl + 1), OL_BLOB);
+    const tok = head[2] || '', area = clean(head[3], 64), x = Number(head[4]), y = Number(head[5]);
+    if (!area || !Number.isFinite(x) || !Number.isFinite(y)) { olStats.drop++; return; }
+    let u = olUsers.get(from);
+    if (!u || !sameToken(tok, u.tok)) {
+        // 按端点限（同一个公网 IP 后面可能有很多人，校园网 / 大 NAT）；请求不比回话短，不会被拿去放大
+        if (Buffer.byteLength(text, 'utf8') < 48) { olStats.drop++; return; }
+        let tr = olTokRate.get(from);
+        if (!tr || now - tr.at >= 1000) { tr = { at: now, n: 0 }; olTokRate.set(from, tr); }
+        if (++tr.n > 3) { olStats.drop++; return; }
+        if (!u) {
+            if (olUsers.size >= OL_MAX) { olStats.drop++; return; }
+            u = { id: olNextId++, tok: crypto.randomBytes(9).toString('base64url'), seen: now, ok: false, win: now, n: 0 };
+            if (olNextId > 1e9) olNextId = 1;
+            olUsers.set(from, u);
+            olSetArea(u, from, area);
+            u.x = x; u.y = y; u.blob = '';
+        }
+        send(`${WS}|OLTOK|${u.tok}|${u.id}`, from);
+        return;
+    }
+    if (now - u.win >= 1000) { u.win = now; u.n = 0; }
+    if (++u.n > OL_RATE) { olStats.drop++; return; }
+    u.seen = now; u.ok = true; u.x = x; u.y = y; u.blob = blob;
+    olSetArea(u, from, area);
+    const set = olAreas.get(area);
+    const near = [];
+    const r2 = OL_RADIUS * OL_RADIUS;
+    if (set) for (const k of set) {
+        if (k === from) continue;
+        const o = olUsers.get(k);
+        if (!o || !o.ok || now - o.seen > OL_TTL) continue;
+        const d = (o.x - x) ** 2 + (o.y - y) ** 2;
+        if (d <= r2) near.push([d, o]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    let out = '', n = 0;
+    for (const [, o] of near) {
+        if (n >= OL_NEAR) break;
+        const line = `\n${o.id}\t${o.blob}`;
+        if (Buffer.byteLength(out + line, 'utf8') > MAX_PACKET - 40) break;
+        out += line; n++;
+    }
+    send(`${WP}O|${u.id}|${n}` + out, from);
+    olStats.out++;
+}
+function onlineSweep(now) {
+    for (const [k, u] of olUsers) if (now - u.seen > OL_TTL) olForget(k);
+    for (const [k, t] of olTokRate) if (now - t.at > 10_000) olTokRate.delete(k);
+}
+
 function onMessage(buf, rinfo, rs) {
     stats.rx++;
     const from = ep(rinfo);
@@ -1444,6 +1536,8 @@ function onMessage(buf, rinfo, rs) {
     if (isAlias) text = `${WS}|` + text.slice(WALIAS.length + 1);     // 别名：内部按 WS 处理
     if (!text.startsWith(`${WS}|`)) { stats.dropped++; return; }
     noteWire(from, isAlias, Date.now());
+    if (text.startsWith(OL_HEAD)) { onOnline(text, from, Date.now()); return; }
+    if (text.startsWith(`${WS}|OLBYE|`)) { const u = olUsers.get(from); if (u && sameToken(text.split('|')[2] || '', u.tok)) olForget(from); return; }
     try {
         if (text.startsWith(`${WS}|PUSH\n`) || text === `${WS}|PUSH`) { onPush(text.split('\n').slice(1), from); return; }
         if (text.startsWith(`${WS}|ROOMS`)) { if (up) onUpstreamRooms(up, text.split('\n').slice(1)); return; }
@@ -1462,6 +1556,7 @@ setInterval(() => {
         } else if (s.relay) relaySummary(s, '定时');   // 中转中每 2 秒看一次，有变化才写
     }
     for (const [k, r] of remote) if (now - r.seen > ROOM_TTL) remote.delete(k);
+    onlineSweep(now);
     if (ranked) ranked.tick();
 }, 2000).unref();
 
@@ -1471,7 +1566,7 @@ if (upstreams.size > 0) {
 }
 
 setInterval(() => {
-    log(`[stat] 房间 ${rooms.size}（别的服务器的 ${remote.size}） 会话 ${sessions.size} 收包 ${stats.rx} 转发 ${stats.relayed} 丢弃 ${stats.dropped} 换端口 ${stats.rebound}${stats.sendErr ? ' 发送失败 ' + stats.sendErr : ''}`);
+    log(`[stat] 房间 ${rooms.size}（别的服务器的 ${remote.size}） 会话 ${sessions.size} 收包 ${stats.rx} 转发 ${stats.relayed} 丢弃 ${stats.dropped} 换端口 ${stats.rebound}${stats.sendErr ? ' 发送失败 ' + stats.sendErr : ''}${ONLINE ? ` 在线 ${olUsers.size} 人（收 ${olStats.in} 回 ${olStats.out} 丢 ${olStats.drop}）` : ''}`);
 }, 60_000).unref();
 
 if (ROOM_KIND) {

@@ -874,6 +874,7 @@ namespace ForNet
                 StartWait();
             }
             cfgFetch.Poll(cfg.Server, dir);     // 数值表：面板点了 cfgfetch 才向服务器要（0.34）
+            online.Server = cfg.Server ?? ""; online.Dir = dir; online.Allowed = !cfg.Safe && Consent.Has("online"); online.Start();     // 12-21 在线模式：游戏经 ol_out.txt 说开不开
             Ext.LocalOnly = cfg.Safe; Ext.Tick();     // X2 插件每轮一次；安全模式下插件的 send 一律拒
             EnforceLevel();
             if (ShownKey != shownSupport && !modeBox.DroppedDown)
@@ -1089,6 +1090,8 @@ namespace ForNet
             kv("cfgst", cfgFetch.Status);
             kv("cfgh", cfgFetch.Have);
             kv("cfgat", cfgFetch.HaveAt.ToString());
+            kv("olst", online.Status);     // 12-21 在线模式状态（面板标题栏按钮的提示）
+            kv("oln", online.Near.ToString());
             kv("upnp", Upnp.Status);
             kv("err", (DateTime.UtcNow - lastErrAt).TotalSeconds < 10 ? lastErr : "");
             kv("msg", lastLog);
@@ -1145,7 +1148,7 @@ namespace ForNet
             // → AutoExit → Quit 又 Close 一次（窗口正在关）→ 抛异常、这次关闭被取消，进程一直挂着，桥接平台不让重开游戏
             quitting = true;
             if (Visible) { Close(); return; }
-            timer.Stop(); cmdTimer.Stop(); StopSession(); disc.Close(); lobbyList.Close(); cfgFetch.Close(); Bridge.Shutdown();
+            timer.Stop(); cmdTimer.Stop(); StopSession(); disc.Close(); lobbyList.Close(); cfgFetch.Close(); online.Close(); Bridge.Shutdown();
             WriteLobby(false);
             Application.ExitThread();
         }

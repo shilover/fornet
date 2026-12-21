@@ -941,6 +941,10 @@ local function guiBuild()
         GUI.head = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.head.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
         GUI.head.b:SetVisibility(1)
+        -- 12-21 中英切换左边的在线模式开关（宿主填文字、处理点击；不填就藏着）
+        GUI.online = guiButton(18, 2)
+        head:AddChildToHorizontalBox(GUI.online.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
+        GUI.online.b:SetVisibility(1)
         -- 12-17 关闭左边的中 / 英切换按钮（宿主填文字、处理点击；不填就藏着）
         GUI.lang = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.lang.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })

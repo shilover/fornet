@@ -73,6 +73,14 @@ CONSENT.TEXT = {
     upnp = { ver = 1,
         zh = { "UPnP 会在你的路由器上开一条端口映射（UDP，联机程序的端口），关掉时撤销。" },
         en = { "UPnP opens a port mapping (UDP, the helper's port) on your router; it is removed when you turn it off." } },
+    -- 12-21 在线模式（标题栏开关）：没在房间里时，同一张图、离得近、也开着的玩家互相看得到（只显示）
+    online = { ver = 1,
+        zh = { "开着在线模式、又没在房间里时，模组每秒约 5 次把你的昵称、所在地图、位置、朝向和当前动作发给你填的大厅服务器；",
+               "服务器把这些转给同一张图、离你近、也开着在线模式的几位玩家（他们能看到你的角色和名字），也把他们的发给你。经服务器转发，对方拿不到你的 IP；服务器不存盘，几秒没收到就忘。",
+               "只显示、不能互相攻击，也不会改你的存档。随时在标题栏关掉；换了服务器地址会再问一次。" },
+        en = { "While online mode is on and you are not in a room, the mod sends your name, map, position, facing and current move to the lobby server you set, about 5 times a second;",
+               "the server passes them to a few nearby players on the same map who also have online mode on (they see your character and name), and sends theirs to you. It goes through the server, so they do not get your IP; the server stores nothing and forgets you after a few seconds.",
+               "Display only: nobody can attack anyone and your save is not changed. Turn it off any time from the title bar; you are asked again if the server address changes." } },
 }
 CONSENT.MODE_KEY = { lan = "lan", server = "server", bridge = "bridge_match" }     -- F4b：注册进来的方式（排位）经 U.addMode 加
 -- 隐私说明的固定部分（PRIVACY.md 的头 / 尾也从这里生成，改文字只改这里）。不写任何指向特定人 / 特定服务器的描述（没有"作者""默认那台""所在地"），只写通用事实
@@ -95,9 +103,9 @@ CONSENT.PRIVACY_TAIL = {
            "There is no in-game reporting; contact the admin of the server you use about cheating / harassment.",
            "Safe mode (system settings) keeps only LAN / local AI, connects to no server and never touches any external online service.",
            "This mod is a non-commercial, fan-made project: open source, free of charge, no paid services, contains no game assets, does not alter paid content or bypass any protection. It is not a product of the game developer or any platform holder and is unaffiliated with them. If the developer or a rights holder asks, the author will take it down or change it." } }
-CONSENT.PRIVACY_ORDER = { "play", "lan", "server", "cfg_fetch", "upnp" }     -- F4b：排位的键由 U.addMode 插在 server 后面
+CONSENT.PRIVACY_ORDER = { "play", "lan", "server", "online", "cfg_fetch", "upnp" }     -- F4b：排位的键由 U.addMode 插在 server 后面
 CONSENT.PRIVACY_TITLE = { play = { "联机对局", "Playing online" }, lan = { "局域网", "LAN" }, server = { "服务器大厅", "Lobby server" },
-                          cfg_fetch = { "获取服务器数值表", "Fetch the server table" }, upnp = { "UPnP", "UPnP" } }
+                          cfg_fetch = { "获取服务器数值表", "Fetch the server table" }, upnp = { "UPnP", "UPnP" }, online = { "在线模式", "Online mode" } }
 -- 面板"隐私说明"页：头 + 每项标题 + 文案 + 尾（每项是否已同意也标出来）
 -- 0.34 冒烟（11-12）：整页 60 多行超过鼠标面板的行数上限（后面的行连"撤回 / 返回"都画不出来），改成分页：第 1 页总说明、每项一页、最后一页本机留存 + 撤回
 function CONSENT.privacyPages()
@@ -155,7 +163,7 @@ function CONSENT.privacyItems(lb, items, page)
 end
 
 -- 0.34：服务器大厅 / 排位的同意绑定当时填的那台服务器地址——换了地址就是另一台，要再问一次
-CONSENT.PER_SERVER = { server = true }     -- F4b：排位的键由 U.addMode 加
+CONSENT.PER_SERVER = { server = true, online = true }     -- F4b：排位的键由 U.addMode 加
 CONSENT.WITH_MP = {}     -- 玩法 mod 的同意项里标了 withMp 的（U.addConsent）：开 / 进多人房时和 mp 一起问
 function CONSENT.serverAddr()
     local lb = netuiRead(now()) or {}
