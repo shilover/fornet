@@ -15,7 +15,7 @@
 //   <P>OD|<我的编号>|<口令>\n<一行状态>   状态，约 5 次 / 秒
 //   <P>OI|<我的编号>|<口令>|<房间号>|<昵称>   邀请
 //   <P>OS|<我的编号>|<口令>|<短语编号>|<昵称>  快捷短语
-// 桥接兜底（12-21 用户定：打洞不通先走桥接，桥接也不通就互相看不到；开了隐藏 IP 不碰服务器、只经桥接连好友）：
+// 桥接兜底（打洞不通先走桥接，桥接也不通就互相看不到；开了隐藏 IP 不碰服务器、只经桥接连好友）：
 //   附近模式不在房间里时独占桥接（Bridge.RoomTake / SideRelease：房间要用就当场让出），监听虚拟端口 OnlineVPort（不是房间的 27015）。
 //   好友：正在玩同一个游戏的好友，桥接平台账号大的一方去连，小的一方只收；对方没开附近 / 在房间里就连不上，过一会再试。
 //   陌生人（不隐藏、打洞 6 秒还没通）：经服务器 OLBR 把自己的桥接平台账号交给对方一次（服务器只转、不记），双方都交过、账号大的去连。
@@ -108,7 +108,7 @@ namespace ForNet
         readonly List<Say> sayIn = new List<Say>();
         int saySeq;
         static readonly DateTime T0 = DateTime.UtcNow;
-        public const int InviteKeepSec = 600;     // 用户 12-21 定：同意的倒计时 600 秒
+        public const int InviteKeepSec = 600;     // 收到的邀请留 600 秒
 
         // 命令线程调：邀请 ids 进 room（游戏那边已确认自己在这个房间里）
         public void Invite(string room, string name, string ids)
