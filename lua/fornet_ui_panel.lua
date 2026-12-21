@@ -540,6 +540,9 @@ function U.addConsent(d, owner)
     if d.title then CONSENT.PRIVACY_TITLE[d.key] = d.title end
     if d.perServer then CONSENT.PER_SERVER[d.key] = true end
 end
+-- 玩法 mod 查 / 问自己的同意项（按当前服务器地址算，同 CONSENT.has / CONSENT.ask）：同意绑的是别的服务器时插件发包会被拒，页面要能看出来
+function U.consentHas(key) return CONSENT.has(key) end
+function U.consentAsk(key, fn) return CONSENT.ask(key, fn) end
 -- 玩法 mod 往多人房加的玩法：房间列表里的玩法标签（tg.m = 玩法名）。没登记的显示成 [其他玩法]（11-24 以前兜成 [淘汰]）
 U.ROOM_TAG = {}
 function U.addRoomTag(m, zh, en)
