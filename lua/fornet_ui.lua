@@ -421,6 +421,7 @@ GUI.fresh = function()
     return GUI.w ~= nil and GUI.gen == ST.mapLoads and valid(GUI.w)
 end
 GUI.drop = function()
+    if GUI.skin then GUI.skin = nil; pcall(U.skin.drop) end
     GUI.w, GUI.on, GUI.shownVis, GUI.pc = nil, false, nil, nil
     if NETUI.box and NETUI.box.gui then NETUI.box = nil end
 end
@@ -639,7 +640,7 @@ local function netuiTargets(lb)
         local kind, label, target = (lb["t" .. i] or ""):match("^(%w+)|([^|]*)|(.*)$")
         if kind then
             local tg = parseTg(lb["tg" .. i])
-            local t = { kind = kind, label = label, target = target, tg = tg }
+            local t = { kind = kind, label = label, raw = label, target = target, tg = tg }     -- raw：联机程序给的原文（图形界面自己拆房名 / 地图）
             if kind == "clip" or kind == "recent" then quick[#quick + 1] = t else
                 t.label = roomLabel(kind, label, tg, lb.mode == "ranked")
                 rooms[#rooms + 1] = t
@@ -879,7 +880,11 @@ end
 -- 另一条路：左键钩子（main.lua 绑 LEFT_MOUSE_BUTTON → U.lmbDown，只在面板开着时记）数按下次数；每拍开头 U.guiTickBegin 看这一拍有没有新的按下，
 -- 有就交给这一拍里鼠标悬停的那个按钮（同一拍只给一个）。钩子已经替某个按钮点过时，那一下松开就不再按老办法再点一次
 local LMB = { n = 0, seen = 0, pending = false }
-function U.lmbDown() if NETUI.open then LMB.n = LMB.n + 1 end end
+function U.lmbDown()
+    if not NETUI.open then return end
+    LMB.n = LMB.n + 1
+    if GUI.skin then U.skin.lmb() end
+end
 function U.guiTickBegin() LMB.pending = LMB.n > LMB.seen; LMB.seen = LMB.n end
 -- 这次查询算不算点了一下：上一次按着、这次松开且鼠标还在上面；或者这一拍左键钩子记到一次按下、鼠标在它上面
 -- 钩子往往比按钮早一帧知道左键按下（那一拍 IsPressed 还是 false）。以前只有当拍已按下才记"钩子点过了"，
@@ -907,6 +912,25 @@ local function guiBuild()
     if not (okP and valid(pc)) then
         if not GUI.noPcLogged then GUI.noPcLogged = true; out("鼠标面板：拿不到玩家控制器（%s），这次先用文字面板，下次打开再试", okP and "nil" or tostring(pc)) end
         return false
+    end
+    -- 0.36 图形界面：宿主给了皮肤（U.skin = { want, build, drop, lmb, tick }）就先用它；建不起来记一次、以后都用下面的老面板
+    if U.skin and U.skin.want() then
+        local okS, w = pcall(U.skin.build, pc)
+        if okS and w then
+            GUI.w, GUI.skin = w, true
+            local okA, errA = pcall(function() w:AddToViewport(GUI_Z) end)
+            if okA then
+                GUI.pc, GUI.gen = pc, ST.mapLoads
+                GUI.focusable = pcall(function() w:SetIsFocusable(true) end) or pcall(function() w.bIsFocusable = true end)
+                out("图形界面已建好")
+                return true
+            end
+            w = errA
+        end
+        if okS and w == nil then w = "皮肤没有返回控件" end
+        U.skin.bad = true
+        out("!! 图形界面建不起来：%s，改用老面板", tostring(w))
+        GUI.drop()
     end
     local ok, err = pcall(function()
         GUI.w = StaticFindObject(WBL):Create(pc, StaticFindObject("/Script/UMG.UserWidget"), pc)
@@ -1040,6 +1064,11 @@ end
 
 -- 换地图后旧的界面会被引擎回收：重建，并重新放出鼠标（玩家控制器可能也换了）
 local function guiRoot()
+    if GUI.rebuild then      -- 换面板样式：拆掉重建
+        GUI.rebuild = nil
+        if GUI.fresh() then pcall(function() GUI.w:RemoveFromParent() end) end
+        GUI.drop()
+    end
     if GUI.fresh() then
         local okV, inVp = pcall(function() return GUI.w:IsInViewport() end)
         if okV and inVp then return true end
@@ -1223,6 +1252,7 @@ GUI_TAB, MODE_HOST_LABEL, MODE_ROWS, MODE_NO_AIROOM, upnpFit = PART("fornet_ui_p
     BG_NONE = BG_NONE, BG_OFF = BG_OFF, guiLabel = guiLabel, guiBg = guiBg,
     guiVis = guiVis, guiClicked = guiClicked, guiRoot = guiRoot, netuiSetOpen = netuiSetOpen,
     RECENT = RECENT, BFRIENDS = BFRIENDS, LANG = LANG, PREF = PREF,
+    ebStyle = ebStyle, ebColor = ebColor,
     COL_GREEN = COL_GREEN, HUD_ROWS = HUD_ROWS,
 })
 return U

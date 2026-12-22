@@ -170,6 +170,17 @@ local function umgSet(p, s, col, size, y, x)
     p.tb:SetText(FText(s))
     p.tb:SetColorAndOpacity(umgColor(col))
     local f = p.tb.Font
+    -- 0.36 宿主可以换屏幕文字的字体（HUD.fontPath = 资源路径，nil = 引擎默认）；每个控件只在换的时候设一次
+    if p.font ~= HUD.fontPath then
+        p.font = HUD.fontPath
+        if p.fontOrig == nil then p.fontOrig = f.FontObject or false end
+        local fo = p.fontOrig or nil
+        if HUD.fontPath then
+            fo = StaticFindObject(HUD.fontPath)
+            if not valid(fo) and type(LoadAsset) == "function" then pcall(LoadAsset, HUD.fontPath); fo = StaticFindObject(HUD.fontPath) end
+        end
+        if valid(fo) then pcall(function() f.FontObject = fo; if HUD.fontPath then f.TypefaceFontName = FName("Default") end end) end
+    end
     f.Size = math.floor(HUD_PX * size + 0.5)
     f.OutlineSettings.OutlineSize = 2
     f.OutlineSettings.OutlineColor = { R = 0, G = 0, B = 0, A = 0.85 }

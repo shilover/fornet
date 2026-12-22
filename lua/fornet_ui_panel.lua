@@ -8,6 +8,7 @@ local netuiCmd, netuiLaunch, netuiStarting, netuiEnsure, netuiMode, upnpFit, upn
 local COL_LABEL, COL_ORANGE, COL_RED, COL_WHITE, itemCol, GUI, editBox, inputMode = P__.COL_LABEL, P__.COL_ORANGE, P__.COL_RED, P__.COL_WHITE, P__.itemCol, P__.GUI, P__.editBox, P__.inputMode
 local editEnd, editStart, editCommit, editTick, netuiFlash, roomOpen, netuiTargets, joinItem = P__.editEnd, P__.editStart, P__.editCommit, P__.editTick, P__.netuiFlash, P__.roomOpen, P__.netuiTargets, P__.joinItem
 local perPage, roomPages, filterRooms, GUI_ROWS, BG_ROW, BG_HOVER, BG_SEL, BG_DOWN = P__.perPage, P__.roomPages, P__.filterRooms, P__.GUI_ROWS, P__.BG_ROW, P__.BG_HOVER, P__.BG_SEL, P__.BG_DOWN
+local ebStyle, ebColor = P__.ebStyle, P__.ebColor
 local BG_NONE, BG_OFF, guiLabel, guiBg, guiVis, guiClicked, guiRoot, netuiSetOpen = P__.BG_NONE, P__.BG_OFF, P__.guiLabel, P__.guiBg, P__.guiVis, P__.guiClicked, P__.guiRoot, P__.netuiSetOpen
 local RECENT, BFRIENDS, LANG, PREF, COL_GREEN, HUD_ROWS = P__.RECENT, P__.BFRIENDS, P__.LANG, P__.PREF, P__.COL_GREEN, P__.HUD_ROWS
 -- ---- 0.34 二次确认 CONSENT（原 main.lua 段；说明见那里的标题行）
@@ -611,8 +612,8 @@ local function netuiItems(lb, tn)
     -- 每页底下：通用对局规则…（原"房间设置…"，11-18 用户改名）在 系统设置… 上面
     local function settingsBtns()
         local rc = NETUI.roomChanged and NETUI.roomChanged(lb)       -- 有和默认（排位规则）不同的 → 金色
-        items[#items + 1] = { label = T("通用对局规则…", "GENERAL MATCH RULES..."), act = page("room"), changed = rc or nil }
-        items[#items + 1] = { label = T("系统设置…", "SYSTEM SETTINGS..."), act = page("settings") }
+        items[#items + 1] = { label = T("通用对局规则…", "GENERAL MATCH RULES..."), act = page("room"), changed = rc or nil, id = "rules" }
+        items[#items + 1] = { label = T("系统设置…", "SYSTEM SETTINGS..."), act = page("settings"), id = "settings" }
     end
     for _, h in ipairs(U.pollHooks) do pcall(h, lb) end     -- 原来只在没被前面的页截走时跑（X1 ST.ext.poll）；现在每次都跑
     local r = pageReg(NETUI.page)
@@ -835,6 +836,7 @@ U.RECENT = RECENT     -- F3b-3
 -- F3b-2 输入框 / GUI
 U.GUI = GUI
 U.editBox = editBox
+U.ebStyle, U.ebColor = ebStyle, ebColor
 U.editCommit = editCommit
 U.editEnd = editEnd
 U.editStart = editStart
