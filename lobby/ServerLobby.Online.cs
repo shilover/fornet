@@ -39,7 +39,7 @@ namespace ForNet
         public const int BeatMs = 1000;         // 给服务器报位置的间隔
         public const int HelloMs = 500;         // 没通时打洞握手的间隔
         public const int StaleSec = 3;          // 这么久没收到对方状态就不列
-        public const int ForgetSec = 6;         // 服务器不再介绍、也这么久没收到对方的包就忘掉
+        public const int ForgetSec = 6;         // 服务器还在回话、名单里却这么久没有他（走远 / 换图 / 关了）就忘掉；服务器没回话时改看多久没收到他的包
         public const int HardPeers = 32;        // 本机最多认几个（报给服务器；实际几个由服务器定）
         public const int OnlineVPort = 27090;   // 附近模式的桥接虚拟端口（房间用 27015 起；自检用 27099）
         public const int PunchGiveUpSec = 6;    // 打洞这么久还没通就试桥接
@@ -59,6 +59,7 @@ namespace ForNet
         DateTime lastAns = DateTime.MinValue, beatAt = DateTime.MinValue, sendAt = DateTime.MinValue, pushAt = DateTime.MinValue;
         bool active, hideNow;
         int nearMax = 8, radius = 150;          // 最多列几个、多远以内：服务器回话里带；旧服务器不带 / 隐藏 IP 不问服务器时用这两个默认
+        DateTime listAt = DateTime.MinValue;     // 服务器最近一次回附近名单
         string nearSt = "off", blob = "";
 
         class Peer
@@ -294,7 +295,9 @@ namespace ForNet
         {
             List<int> gone = null;
             foreach (var p in peers.Values)
-                if ((now - p.IntroAt).TotalSeconds > ForgetSec && (now - p.RxAt).TotalSeconds > ForgetSec)
+                // 不能只看"收不到他的包"：直连后两边一直互发，走开了也收得到
+                if ((listAt - p.IntroAt).TotalSeconds > ForgetSec
+                    || ((now - p.IntroAt).TotalSeconds > ForgetSec && (now - p.RxAt).TotalSeconds > ForgetSec))
                     (gone ?? (gone = new List<int>())).Add(p.Id);
             if (gone != null) foreach (var id in gone) peers.Remove(id);
         }
@@ -363,6 +366,7 @@ namespace ForNet
                     if (pub != null) p.Pub = NetBind.Norm(pub);
                     if (lan != null) p.Lan = NetBind.Norm(lan);
                 }
+                listAt = now;
                 nearSt = "ok";
             }
             else if (text.StartsWith(WireTag.P + "OB|"))
@@ -404,6 +408,11 @@ namespace ForNet
                     NetLog.W("在线模式：和 #" + id + " 直连通了");
                 }
                 return;
+            }
+            if (!p.Ok && kind == WireTag.P + "OD")
+            {
+                // 我这边忘过他（走开又回来）、他那边还留着我：他不会再回握手，口令对得上的状态包就算通了
+                p.Ep = from; p.Ok = true;
             }
             if (!p.Ok || !SameEp(p.Ep, from)) return;     // 还没握手 / 换了端点：先握手
             p.RxAt = now;
