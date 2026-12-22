@@ -1424,19 +1424,22 @@ function upstreamTick() {
 // 玩家没在房间里时开着"在线模式"：同一张图、离得近、也开着的玩家互相看得到（只显示，不打）。
 // 服务器只登记"谁在哪张图、大概在哪"并把附近的人互相介绍（地址 + 这一对的口令），数据由玩家之间直接传（打洞），服务器不转发；
 // 不存盘，5 秒没心跳就忘。开了"隐藏我的 IP"的人不介绍地址（只能走桥接，客户端自己处理）。
-// 客户端 → <S>|OL|<口令或 ->|<区域>|<x>|<y>|<局域网端点或 ->|<隐藏 0/1>[\n<填充>]（约 1 次 / 秒；区域 = 地图名，x / y = 米）
+// 客户端 → <S>|OL|<口令或 ->|<区域>|<x>|<y>|<局域网端点或 ->|<隐藏 0/1>[|<客户端最多能列几个>][\n<填充>]（约 1 次 / 秒；区域 = 地图名，x / y = 米）
 //   口令对不上（新来的 / 换了端口）→ 回 <S>|OLTOK|<口令>|<编号>，带上口令再发才算数（防伪造来源、防反射；请求不短于 48 字节）
-//   口令对 → 回 <P>O|<我的编号>|<附近人数>\n<编号>\t<公网端点或 ->\t<局域网端点或 ->\t<这一对的口令>\t<对方隐藏 0/1>\n…
+//   口令对 → 回 <P>O|<我的编号>|<附近人数>|<最多几个>|<半径米>\n<编号>\t<公网端点或 ->\t<局域网端点或 ->\t<这一对的口令>\t<对方隐藏 0/1>\n…
 //            （同区域、--online-radius 米内、最近 --online-near 个；任一方隐藏就不给地址；口令两边算出来一样，服务器不用记）
+//            人数和半径都由服务器定，客户端照着用；一包最多 OL_PER_PACKET 个，多的拆成几包（免得超过一个 UDP 包）。
+//            没报"最多能列几个"的旧客户端只处理得了 8 个，最多给 8 个（正好一包）
 // 客户端 → <S>|OLBYE|<口令>：关掉了，马上忘
 // 客户端 → <S>|OLBR|<口令>|<对方编号>|<我的桥接平台账号>：和对方打洞没通，把自己的桥接账号交给他一次（只转给同区域、半径 2 倍内、
 //   还在线、双方都不隐藏的；每人每秒 2 次）→ 对方 <P>OB|<我的编号>|<账号>。服务器只转、不记（0.34 总原则：服务器不存平台标识）
 // 没开 --online → <S>|ERR|-|noonline（按来源限速）
 const ONLINE = process.argv.includes('--online') || env('ONLINE') === '1';
 const OL_HEAD = `${WS}|OL|`;
-const OL_NEAR = Math.max(1, Math.min(16, Number(arg('--online-near', env('ONLINE_NEAR') || 8)) || 8));
+const OL_NEAR = Math.max(1, Math.min(32, Number(arg('--online-near', env('ONLINE_NEAR') || 8)) || 8));
 const OL_RADIUS = Math.max(10, Number(arg('--online-radius', env('ONLINE_RADIUS') || 150)) || 150);
 const OL_MAX = Math.max(10, Number(arg('--online-max', env('ONLINE_MAX') || 2000)) || 2000);
+const OL_PER_PACKET = 8;          // 一包最多介绍几个（一行最长约 130 字节）；也是旧客户端的上限
 const OL_TTL = 5_000;
 const OL_RATE = 6;                // 每个端点每秒最多几包（客户端 1 包 / 秒，留余量）
 const OL_SECRET = crypto.randomBytes(32);     // 算"这一对的口令"用，进程重启就换
@@ -1476,6 +1479,7 @@ function onOnline(text, from, now) {
     const tok = head[2] || '', area = clean(head[3], 64), x = Number(head[4]), y = Number(head[5]);
     if (!area || !Number.isFinite(x) || !Number.isFinite(y)) { olStats.drop++; return; }
     const lan = olEp(head[6] || ''), hide = head[7] === '1';
+    const cap = Math.min(OL_NEAR, Math.max(OL_PER_PACKET, Math.floor(Number(head[8])) || 0));
     let u = olUsers.get(from);
     if (!u || !sameToken(tok, u.tok)) {
         // 按端点限（同一个公网 IP 后面可能有很多人，校园网 / 大 NAT）；请求不比回话短，不会被拿去放大
@@ -1509,14 +1513,13 @@ function onOnline(text, from, now) {
         if (d <= r2) near.push([d, o, k]);
     }
     near.sort((a, b) => a[0] - b[0]);
-    let out = '', n = 0;
-    for (const [, o, k] of near) {
-        if (n >= OL_NEAR) break;
+    const lines = [];
+    for (const [, o, k] of near.slice(0, cap)) {
         const show = !u.hide && !o.hide;
-        out += `\n${o.id}\t${show ? k : '-'}\t${show && o.lan ? o.lan : '-'}\t${olPairTok(u.id, o.id)}\t${o.hide ? 1 : 0}`;
-        n++;
+        lines.push(`\n${o.id}\t${show ? k : '-'}\t${show && o.lan ? o.lan : '-'}\t${olPairTok(u.id, o.id)}\t${o.hide ? 1 : 0}`);
     }
-    send(`${WP}O|${u.id}|${n}` + out, from);
+    for (let i = 0; i === 0 || i < lines.length; i += OL_PER_PACKET)
+        send(`${WP}O|${u.id}|${lines.length}|${cap}|${OL_RADIUS}` + lines.slice(i, i + OL_PER_PACKET).join(''), from);
     olStats.out++;
 }
 function onOnlineBridge(text, from, now) {

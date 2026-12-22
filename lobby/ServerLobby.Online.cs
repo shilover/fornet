@@ -7,6 +7,7 @@
 // 游戏 → 本程序：管道 "U ol_out.txt"，内容 on=<0/1>\narea=<地图>\nx=<米>\ny=<米>\nb=<一行状态>\n（游戏约 5 次 / 秒更新，最新覆盖）
 // 本程序 → 游戏：管道的 ol_in.txt，st=<状态>\nme=<我的编号>\nn=<人数>\np<序号>=<编号>\t<状态>\n…（只列直连通了、3 秒内收到过状态的人）
 //   + 收到的邀请 i<序号>=<邀请人编号>\t<房间号>\t<昵称>\t<收到时刻（本程序启动后的秒）>（留 600 秒）、inv=<上次邀请发出几个>@<序号>
+//   + max=<最多列几个>（服务器定的，游戏照着用）
 //   + 收到的快捷短语 s<序号>=<说话人编号>\t<短语编号>\t<昵称>\t<流水号>（留最近 8 条）
 // 游戏 → 本程序：命令 olinv（room= / name= / ids=编号,编号,…）= 邀请附近的人进 room 这个房间（只发给直连通了的）
 //                命令 olsay（ph=短语编号 / name=）= 大厅快捷短语（只传编号）
@@ -20,7 +21,7 @@
 //   好友：正在玩同一个游戏的好友，桥接平台账号大的一方去连，小的一方只收；对方没开附近 / 在房间里就连不上，过一会再试。
 //   陌生人（不隐藏、打洞 6 秒还没通）：经服务器 OLBR 把自己的桥接平台账号交给对方一次（服务器只转、不记），双方都交过、账号大的去连。
 //   桥接上的包：<P>BH|<我的服务器编号或 0>  <P>BD|<地图>|<x 米>|<y 米>\n<一行状态>  <P>BI|<房间号>|<昵称>  <P>BS|<短语编号>|<昵称>
-//   桥接来的人只在同一张图、RadiusM 米内才列给游戏；和直连通了的同一个人（服务器编号一样）只列直连那份。
+//   桥接来的人只在同一张图、radius 米内（服务器定的，没说过按 150）才列给游戏；和直连通了的同一个人（服务器编号一样）只列直连那份。
 // 只走管道：没连管道不写盘（不往硬盘高频写小文件），游戏那边没连管道也不会开在线模式。
 // 同意：要 consent_online（Lua 的确认页问）；安全模式（只本地）一律不发。
 using System;
@@ -39,9 +40,8 @@ namespace ForNet
         public const int HelloMs = 500;         // 没通时打洞握手的间隔
         public const int StaleSec = 3;          // 这么久没收到对方状态就不列
         public const int ForgetSec = 6;         // 服务器不再介绍、也这么久没收到对方的包就忘掉
-        public const int MaxPeers = 8;
+        public const int HardPeers = 32;        // 本机最多认几个（报给服务器；实际几个由服务器定）
         public const int OnlineVPort = 27090;   // 附近模式的桥接虚拟端口（房间用 27015 起；自检用 27099）
-        public const int RadiusM = 150;         // 桥接来的人多远以内才列（同服务器 --online-radius 默认）
         public const int PunchGiveUpSec = 6;    // 打洞这么久还没通就试桥接
         public const int BridgeIdBase = 1500000000;     // 桥接来的人给游戏的编号从这里起（服务器编号不会到这么大）
         public volatile string Server = "", Dir = "";
@@ -58,6 +58,7 @@ namespace ForNet
         int myId;
         DateTime lastAns = DateTime.MinValue, beatAt = DateTime.MinValue, sendAt = DateTime.MinValue, pushAt = DateTime.MinValue;
         bool active, hideNow;
+        int nearMax = 8, radius = 150;          // 最多列几个、多远以内：服务器回话里带；旧服务器不带 / 隐藏 IP 不问服务器时用这两个默认
         string nearSt = "off", blob = "";
 
         class Peer
@@ -191,7 +192,7 @@ namespace ForNet
             {
                 beatAt = now;
                 var text = WireTag.S + "|OL|" + (tok.Length > 0 ? tok : "-") + "|" + Esc(area) + "|" + ix + "|" + iy + "|"
-                         + (hideNow || lanEp.Length == 0 ? "-" : lanEp) + "|" + (hideNow ? "1" : "0") + "\npad=0123456789abcdef0123456789abcdef";
+                         + (hideNow || lanEp.Length == 0 ? "-" : lanEp) + "|" + (hideNow ? "1" : "0") + "|" + HardPeers + "\npad=0123456789abcdef0123456789abcdef";
                 pick.SendQuery(sock, Kv.Utf8.GetBytes(text));
                 if (lastAns != DateTime.MinValue && (now - lastAns).TotalSeconds > 5) { Status = L.T("大厅服务器没回应", "No answer from the lobby server"); nearSt = "noanswer"; lastAns = DateTime.MinValue; }
                 else if (lastAns == DateTime.MinValue && Status == "") Status = L.T("正在连接", "Connecting");
@@ -224,6 +225,7 @@ namespace ForNet
                 pick = new ServerPick(ep, sock);
                 sockFor = srv;
                 tok = ""; myId = 0; lastAns = DateTime.MinValue; Status = ""; beatAt = DateTime.MinValue;
+                nearMax = 8; radius = 150;
                 lanEp = "";
                 if (!NetBind.Loopback)
                 {
@@ -276,7 +278,7 @@ namespace ForNet
                         if (peers.TryGetValue(id, out p) && p.Ok) PeerSend(p, WireTag.P + "OI|" + myId + "|" + p.Tok + "|" + f[0] + "|" + f[1]);
                         else if (!BridgeSendTo(id, WireTag.P + "BI|" + f[0] + "|" + f[1])) continue;
                         sent++;
-                        if (sent >= MaxPeers) break;
+                        if (sent >= HardPeers) break;
                     }
                 lock (qLock) invSent = sent;
                 NetLog.W("在线模式：发邀请（房间 " + f[0] + "）给 " + sent + " 人");
@@ -335,7 +337,14 @@ namespace ForNet
                 var now = DateTime.UtcNow;
                 lastAns = now;
                 var lines = text.Split('\n');
-                for (int i = 1; i < lines.Length && i <= MaxPeers; i++)
+                var h = lines[0].Split('|');     // 人数上限 / 半径由服务器定；人多时分几包来，逐包合并
+                int hv;
+                if (h.Length >= 5)
+                {
+                    if (int.TryParse(h[3], out hv)) nearMax = Math.Max(1, Math.Min(HardPeers, hv));
+                    if (int.TryParse(h[4], out hv)) radius = Math.Max(10, Math.Min(100000, hv));
+                }
+                for (int i = 1; i < lines.Length && i <= HardPeers; i++)
                 {
                     var f = lines[i].Split('\t');
                     int id;
@@ -343,6 +352,7 @@ namespace ForNet
                     Peer p;
                     if (!peers.TryGetValue(id, out p) || p.Tok != f[3])
                     {
+                        if (p == null && peers.Count >= HardPeers * 2) continue;     // 走开的人还要留几秒，所以放宽一倍；再多就是服务器乱发
                         p = new Peer { Id = id, Tok = f[3] };     // 新的 / 服务器重启换了口令：从头打洞
                         peers[id] = p;
                     }
@@ -442,7 +452,7 @@ namespace ForNet
                 foreach (var bp in bByH.Values)
                 {
                     if (!bp.Conn || bp.Blob.Length == 0 || (now - bp.BlobAt).TotalSeconds > StaleSec) continue;
-                    if (bp.Area != myArea || (long)(bp.X - myX) * (bp.X - myX) + (long)(bp.Y - myY) * (bp.Y - myY) > (long)RadiusM * RadiusM) continue;
+                    if (bp.Area != myArea || (long)(bp.X - myX) * (bp.X - myX) + (long)(bp.Y - myY) * (bp.Y - myY) > (long)radius * radius) continue;
                     bl.Add(bp);
                 }
             foreach (var id in ids)
@@ -473,7 +483,8 @@ namespace ForNet
                        : i > 0 ? string.Format(L.T("附近 {0} 人", "{0} nearby"), i) + (wait > 0 ? string.Format(L.T("，{0} 人连不上", ", {0} unreachable"), wait) : "")
                        : wait > 0 ? string.Format(L.T("附近 {0} 人连不上", "{0} nearby unreachable"), wait) : L.T("在线（附近没人）", "Online (nobody nearby)");
             var head = new StringBuilder();
-            head.Append("st=").Append(st).Append('\n').Append("me=").Append(myId).Append('\n').Append("n=").Append(i).Append('\n');
+            head.Append("st=").Append(st).Append('\n').Append("me=").Append(myId).Append('\n').Append("n=").Append(i).Append('\n')
+                .Append("max=").Append(nearMax).Append('\n');
             sb.Insert(0, head.ToString());
             lock (qLock)
             {
