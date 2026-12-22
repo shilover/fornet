@@ -146,7 +146,7 @@ namespace ForNet
                     break;
                 case "port":
                     int p;
-                    if (d.TryGetValue("port", out v) && int.TryParse(v.Trim(), out p) && p > 0 && p < 65536) { cfg.Port = p; portBox.Text = p.ToString(); cfg.Save(); }
+                    if (d.TryGetValue("port", out v) && int.TryParse(v.Trim(), out p) && p > 0 && p < 65536) { SetPort(p); portBox.Text = cfg.Port.ToString(); }
                     else Warn(L.T("端口要是 1–65535 的数字", "The port must be a number from 1 to 65535"));
                     break;
                 case "secret":   // v0.22.0 联机密码；空 = 清掉（不签名）。联机中不能改：签名是每次联机开始时定的
@@ -502,10 +502,14 @@ namespace ForNet
             else if (Modes.IsServer(Mode))
             {
                 var mine = s != null ? s.T as IRoomLink : null;
+                if (mine != null && s.Role == "host" && mine.RoomId.Length > 0) { myOldRoom = mine.RoomId; myOldRoomAt = DateTime.UtcNow; }
                 if (Consent.Has("server"))     // 0.34 评审：没同意过"服务器大厅"就不向服务器问房间列表（旧 netcfg mode=server 启动即发 LIST 的问题）
                 foreach (var r in lobbyList.Poll(cfg.Server))
                 {
                     if (mine != null && mine.RoomId == r[0] && (r.Length < 5 || r[4].Trim().Length == 0)) continue;     // 不列自己开的房间
+                    // 自己刚关掉的房不列；换了房主接着开的（名字不是我了）照列，还能回去
+                    if (mine == null && r[0] == myOldRoom && r[1].Trim() == cfg.Name.Trim() && (r.Length < 5 || r[4].Trim().Length == 0)
+                        && (DateTime.UtcNow - myOldRoomAt).TotalSeconds < OldRoomSec) continue;
                     // 第 6 列 = 排位房间（旧服务器没有这列 = 不是）：服务器大厅只列普通房间，排位只列排位房间；第 7 列 = 称号
                     bool rk = r.Length > 5 && r[5] == "1";
                     // 12-22 服务器大厅也交出排位房，标签加 rk=1（装了排位玩法才交）：界面在"全部"里一起列，要加入先换到排位方式。旧面板按 rk=1 跳过

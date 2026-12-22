@@ -33,6 +33,20 @@ namespace ForNet
         readonly CheckBox aiRoomBox = new CheckBox();
         readonly ComboBox aiRoomModeBox = new ComboBox();
         readonly Discovery disc = new Discovery();
+        // 自己刚关掉的房：列表是 2–3 秒前问的，里面还有它，"快速开始"会去进一间已经没了的房
+        string myOldRoom = ""; DateTime myOldRoomAt = DateTime.MinValue;
+        const double OldRoomSec = 30;
+
+        // 端口：房间发现也在听 DiscoveryPort，房间再用它，别人发来的包会被发现那边收走（列表里看得到、连不上）
+        void SetPort(int p)
+        {
+            if (p == Session.DiscoveryPort)
+            {
+                Warn(L.T("端口 " + p + " 用来发现局域网房间，不能拿来开房，请换一个（比如 " + (p + 1) + "）", "Port " + p + " is used to find LAN rooms and can't host one; pick another (such as " + (p + 1) + ")"));
+                return;
+            }
+            cfg.Port = p; cfg.Save();
+        }
         readonly LobbyList lobbyList = new LobbyList();
         readonly CfgFetch cfgFetch = new CfgFetch();     // 数值表从大厅服务器拉（0.34 起只在面板点了"获取"才拉）
         readonly OnlinePresence online = new OnlinePresence();     // 12-21 在线模式（经服务器显示附近也开着的人；自己一个线程）
@@ -137,7 +151,7 @@ namespace ForNet
             portBox.Leave += delegate
             {
                 int p;
-                if (int.TryParse(portBox.Text.Trim(), out p) && p > 0 && p < 65536) { cfg.Port = p; cfg.Save(); }
+                if (int.TryParse(portBox.Text.Trim(), out p) && p > 0 && p < 65536) SetPort(p);
                 portBox.Text = cfg.Port.ToString();
             };
             upnpBox.SetBounds(514, y + 1, 80, 24); upnpBox.Checked = cfg.Upnp; Add(upnpBox);

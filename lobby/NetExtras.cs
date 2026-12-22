@@ -116,6 +116,7 @@ namespace ForNet
             if (d.TryGetValue("mode", out v)) { Mode = Modes.Valid(v); if (Mode == "bridge") Mode = "server"; }     // 0.34 评审：桥接平台方式只在从"最近"页连好友时临时用，启动时落到服务器大厅
             if (d.TryGetValue("name", out v) && v.Length > 0) Name = v;
             if (d.TryGetValue("port", out v) && int.TryParse(v, out n) && n > 0 && n < 65536) Port = n;
+            if (Port == Session.DiscoveryPort) Port++;     // 以前能填成房间发现那个端口：开的房别人连不上，自动挪一个
             if (d.TryGetValue("upnp", out v)) Upnp = v == "1";
             if (d.TryGetValue("relay", out v)) Relay = v == "1";
             if (d.TryGetValue("bridgefriends", out v) || d.TryGetValue("steamfriends", out v)) BridgeFriends = v == "1";     // 旧键 steamfriends= 照认     // 0.34
