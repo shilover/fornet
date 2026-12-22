@@ -305,7 +305,7 @@ namespace ForNet
             if (Consent.All) return true;
             string v, m = Mode, mk;
             if (m == "ai") return true;
-            if (LanOnly(d)) return true;
+
             Consent.Refresh();     // 面板刚点完同意就发命令：别用最多 2 秒前读的那份
             mk = Modes.IsBridge(m) ? "bridge_match" : m;
             var keys = new List<string> { "play", mk };
@@ -327,18 +327,10 @@ namespace ForNet
             return true;
         }
 
-        // 12-22：局域网方式不经服务器、也不走桥接，开房 / 加入 / 观战一律不用同意。Lua CONSENT.lanOnly 是同一套规则，改要两边一起改
-        bool LanOnly(Dictionary<string, string> d)
-        {
-            string v;
-            if (Mode != "lan" || (d.TryGetValue("bridge", out v) && v == "1")) return false;
-            return !(d.TryGetValue("target", out v) && (v.StartsWith("bridge:") || v.StartsWith("room:")));
-        }
-
         // 从房间列表 / 好友页点进多人房走的是 join 命令，ConsentGate 那时还不知道是多人房；认出是多人房后再补查 consent_mp
         bool MpJoinConsent()
         {
-            if (Mode == "lan" || Consent.All || Consent.Has("mp")) return true;
+            if (Consent.All || Consent.Has("mp")) return true;
             Warn(L.T("这一步要先同意（面板会问）：", "This needs your consent first (the panel asks): ") + "mp");
             try { NetLog.W("同意兜底：拒绝 join 多人房（缺 consent_mp）"); } catch (Exception) { }
             return false;
@@ -847,7 +839,7 @@ namespace ForNet
             if (!AiRunning) return;
             var m = cfg.AiRoomMode;
             if (cfg.Safe) { Warn(SafeMsg()); return; }     // 0.34 评审：等人房间也受安全模式管
-            if (m != "lan" && !Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("开房等真人要先同意（面板会问）", "Hosting a room needs your consent first (the panel asks)")); return; }
+            if (!Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("开房等真人要先同意（面板会问）", "Hosting a room needs your consent first (the panel asks)")); return; }
             // 排位的等人房间：这个模式要"确实激活"才开——排位扩展包装上并启用、这台大厅服务器开了 --ranked、
             // 本机排位账号已经在服务器登记过。还没就绪时只把开关记下来（waitRankPending），Tick 里每几秒再看一次，就绪了自动开
             waitRankPending = false;
