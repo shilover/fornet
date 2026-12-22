@@ -771,13 +771,15 @@ end
 -- ---- v0.20.0 鼠标面板（原 main.lua 段）
 local GUI_Z = 460            -- 比屏幕文字（450）高
 local GUI_ROWS = 17           -- 各页底下多了"房间设置…"一行，16 → 17；房间设置单独一页后最多 11 项，回到 16； 曾 16 项 / 18；v0.27.6 设置页已有 12 项，留两行余量；v0.27.21 13 项（感谢名单），14 → 15； 14 项（服务器中转），15 → 16
--- 12-02 用户"每个标签页的宽度也不同，统一规格"：所有页同一个固定宽度（最小 = 最大 = 1000，Slate 单位）。
+-- 12-02 用户"每个标签页的宽度也不同，统一规格"：所有页同一个固定宽度（最小 = 最大 = GUI_W，Slate 单位）。
 -- 以前普通页只设最小 640、房间列表页 1000，长说明行会把面板撑宽 → 各标签页宽度不一样；现在超长的行在面板里折行（guiButton 开自动折行）
 -- （11-15 房间列表页 1000、每行截到 ROOM_CLIP 字的规矩不变）
-local GUI_W = 1000
+-- 12-22 1000 → 1240：标题栏右边有四个按钮（排行榜 / 附近 / 中英 / 关闭），房间列表的标题被盖住。
+-- 4:3 屏幕换算后视口宽 1440，连边距 1284 放得下
+local GUI_W = 1240
 local GUI_W_ROOMS = GUI_W
--- 行按钮（22 号字）一行最多放这么多半角再折行：11-15 实测 640 宽约 46 半角 → 1000 宽约 72，留点余量
-local GUI_WRAP = 68
+-- 行按钮（22 号字）一行最多放这么多半角再折行：11-15 实测 640 宽约 46 半角 → 1240 宽约 89，留点余量
+local GUI_WRAP = 84
 U.GUI_W, U.GUI_W_ROOMS = GUI_W, GUI_W_ROOMS
 local BG_ROW = { R = 0.10, G = 0.10, B = 0.12, A = 0.92 }
 local BG_HOVER = { R = 0.24, G = 0.24, B = 0.28, A = 0.95 }
@@ -937,6 +939,7 @@ local function guiBuild()
         local hs = head:AddChildToHorizontalBox(GUI.title.tb)
         hs:SetSize({ SizeRule = 1, Value = 1.0 })     -- 占满剩下的宽度，关闭按钮靠右
         hs:SetVerticalAlignment(2)
+        pcall(function() GUI.title.tb:SetClipping(1) end)     -- 12-22 标题再长也只裁掉自己，不画到右边按钮底下（ClipToBounds）
         -- 12-11 标题栏右边、关闭左边的一个可选按钮（页里 nav = "head" 的那一行；没有就藏起来）
         GUI.head = guiButton(18, 2)
         head:AddChildToHorizontalBox(GUI.head.b):SetPadding({ Left = 0, Top = 0, Right = 10, Bottom = 0 })
