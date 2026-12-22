@@ -714,7 +714,7 @@ function NETUI.openRooms()
     -- 0.34 冒烟（11-12）：没同意过时联机程序不发 LIST，页面只会一直"没有房间"，玩家不知道为什么——先按方式问一次同意
     do local lb = netuiRead(now()) or {}
        local mk = consent().MODE_KEY[lb.mode or ""]
-       if mk and lb.mode ~= "lan" then     -- 12-22 局域网列表只听广播，不用问
+       if mk then
            if not consent().has("play") then return consent().ask("play", NETUI.openRooms) end
            if not consent().has(mk) then return consent().ask(mk, NETUI.openRooms) end
        end
