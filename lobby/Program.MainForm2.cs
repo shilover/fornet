@@ -508,7 +508,9 @@ namespace ForNet
                     if (mine != null && mine.RoomId == r[0] && (r.Length < 5 || r[4].Trim().Length == 0)) continue;     // 不列自己开的房间
                     // 第 6 列 = 排位房间（旧服务器没有这列 = 不是）：服务器大厅只列普通房间，排位只列排位房间；第 7 列 = 称号
                     bool rk = r.Length > 5 && r[5] == "1";
-                    if (rk != (Mode == "ranked")) continue;
+                    // 12-22 服务器大厅也交出排位房，标签加 rk=1（装了排位玩法才交）：界面在"全部"里一起列，要加入先换到排位方式。旧面板按 rk=1 跳过
+                    bool away = rk && Mode != "ranked";
+                    if (!rk && Mode == "ranked" || away && !RankedSupport.Available) continue;
                     if (r.Length > 9 && Blacklist.HidesRoom(r[9])) continue;     // 第 10 列 = 主机标记：拉黑的人开的房不列
                     var title = rk && r.Length > 6 && r[6].Trim().Length > 0 ? "【" + r[6].Trim() + "】" : "";
                     // 第 5 列 = 所在服务器（空 = 就是我们连的这台；否则是互通过来的别的服务器）
@@ -527,7 +529,7 @@ namespace ForNet
                         roomMp["room:" + r[0].Trim().ToUpperInvariant()] = true;
                         roomMp[target] = true;
                     }
-                    candTags[target] = tgStr;
+                    candTags[target] = tgStr + (away ? ";rk=1" : "");
                     roomFallback[r[0].Trim().ToUpperInvariant()] = r.Length > 10 && r[10].Trim() == "2";     // = 直连失败时走桥接
                     roomFbPid[r[0].Trim().ToUpperInvariant()] = ParseHostPidTag(r.Length > 11 ? r[11] : "");     // 多人房房主编号（hb=，桥接监听口跟着它）
                     // 新版房间满了 = 观众位也满了（观众算在房间人数里），不再标"观战"（以前点了经服务器转发看）

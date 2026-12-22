@@ -634,28 +634,33 @@ end
 
 -- lobby.txt 里的加入目标分两类：剪贴板 / 最近（快捷加入，放主页）和房间（局域网房间、开房的平台好友、服务器 / 平台大厅的房间、
 -- Tailscale 节点，放房间列表页）。kind = full 是已满的房间（v0.19.1 起联机程序单独标），列出来但选不中
+-- 第三个返回值 = 排位房（联机程序在服务器大厅方式下也给，标签 rk=1）：这种方式进不去，要先换到排位方式，所以单独放，不混进能直接点的那份
 local function netuiTargets(lb)
-    local quick, rooms = {}, {}
+    local quick, rooms, away = {}, {}, {}
     for i = 1, tonumber(lb.n) or 0 do
         local kind, label, target = (lb["t" .. i] or ""):match("^(%w+)|([^|]*)|(.*)$")
         if kind then
             local tg = parseTg(lb["tg" .. i])
             local t = { kind = kind, label = label, raw = label, target = target, tg = tg }     -- raw：联机程序给的原文（图形界面自己拆房名 / 地图）
             if kind == "clip" or kind == "recent" then quick[#quick + 1] = t else
-                t.label = roomLabel(kind, label, tg, lb.mode == "ranked")
-                rooms[#rooms + 1] = t
+                local far = lb.mode ~= "ranked" and tg and tg.rk == "1"
+                t.label = roomLabel(kind, label, tg, far or lb.mode == "ranked")
+                local to = far and away or rooms
+                to[#to + 1] = t
             end
         end
     end
     -- 固定顺序：可加入的在前，再按显示名、target 排。20:32 实测大厅服务器每次给的顺序都不一样，
     -- 列表每 2 秒刷新一次就整个打乱，光标下的房间会突然换成另一个（按 End 可能进错房间）
-    table.sort(rooms, function(a, b)
+    local function before(a, b)
         local oa, ob = roomOpen(a), roomOpen(b)
         if oa ~= ob then return oa end
         if a.label ~= b.label then return a.label < b.label end
         return a.target < b.target
-    end)
-    return quick, rooms
+    end
+    table.sort(rooms, before)
+    table.sort(away, before)
+    return quick, rooms, away
 end
 
 -- inList = 房间列表页：不加"加入"前缀，多留几个字给末尾的房间号
