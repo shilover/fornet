@@ -260,6 +260,8 @@ function K.cut(s, size, w)
     return s
 end
 -- 折行：西文尽量在空格处断；最多 max 行，放不下末行截断
+local NOHEAD = {}
+for _, c in utf8.codes("、，。；：！？）」』”…,.;:!?)") do NOHEAD[c] = true end      -- 不放在行首的标点
 function K.wrap(s, size, w, max)
     s = clean(s)
     local lines = {}
@@ -269,7 +271,7 @@ function K.wrap(s, size, w, max)
             local cp = utf8.codepoint(ln, i, i, true)
             local len = #utf8.char(cp)
             local cw = cp >= 0x2E80 and size or size * K.LATIN * ((cp >= 0x41 and cp <= 0x5A) and K.UPPER or 1)
-            if n + cw > w and i > from then
+            if n + cw > w and i > from and not (NOHEAD[cp] and n <= w) then
                 local at = brk and brk > from and brk or i
                 lines[#lines + 1] = ln:sub(from, at - 1)
                 from = at
