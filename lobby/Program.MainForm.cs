@@ -36,7 +36,6 @@ namespace ForNet
         readonly LobbyList lobbyList = new LobbyList();
         readonly CfgFetch cfgFetch = new CfgFetch();     // 数值表从大厅服务器拉（0.34 起只在面板点了"获取"才拉）
         readonly OnlinePresence online = new OnlinePresence();     // 12-21 在线模式（经服务器显示附近也开着的人；自己一个线程）
-        DateTime cfgAutoAt = DateTime.MinValue;          // 排位方式下自动拉数值表（同意过 ranked；每 5 分钟 CFGQ 一次，同一张服务器只回"最新"）
         IRankedClient rank;     // 排位（排位）：密钥、上报、排行榜（Ranked.cs）；F4c-1 基底只认接口，没编排位时是 NoRanked（RankedApi.cs）
         IRankedClient Rank
         {

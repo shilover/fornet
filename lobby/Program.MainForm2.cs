@@ -870,10 +870,6 @@ namespace ForNet
                          || (cfg.AiRoom && cfg.AiRoomMode == "ranked");
             if (Consent.Has("play"))     // 0.34 评审：没同意过任何一项就不向服务器发包（RTOP 探测也不发）；RHELLO 带昵称 / pid，要同意过 ranked
                 Rank.Poll(cfg.Server, cfg.Name, rankWant && Consent.Has("ranked") && !cfg.Safe, s);
-            // 排位的规则本来就由服务器定、在"排位"同意里告知；数值表在排位方式下自动拉，不用再点"获取"。普通方式照旧手动
-            bool rankedAuto = rankWant && !cfg.Safe && Consent.Has("play") && Consent.Has("ranked") && !string.IsNullOrWhiteSpace(cfg.Server);
-            if (rankedAuto && (DateTime.UtcNow - cfgAutoAt).TotalSeconds >= 300) { cfgAutoAt = DateTime.UtcNow; if (!cfgFetch.Want) cfgFetch.Request(); }
-            else if (!rankedAuto) cfgAutoAt = DateTime.MinValue;
             // 排位的等人房间刚才没开成（排位还在探测 / 账号还没登记好）：每 5 秒再看一次，就绪了自动开
             if (waitRankPending && DateTime.UtcNow >= waitRankAt && RankWaitReady)
             {
