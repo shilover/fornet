@@ -297,6 +297,13 @@ return function(ctx)
         for _, k in ipairs(more) do out2[#out2 + 1] = k end
         return out2
     end
+    -- 游戏有自己的统一协议页时给 CONSENT.unified(键) = true：这些项在那边问 / 撤回，插件页不列、启用停用也不动它们。
+    -- 没给（或第三方扩展自己登记的项）照旧在插件页同意
+    function EXT.pageKeys(name)
+        local r = {}
+        for _, k in ipairs(EXT.ownedKeys(name)) do if not (CONSENT.unified and CONSENT.unified(k)) then r[#r + 1] = k end end
+        return r
+    end
     function EXT.clientOf(name, adapter)     -- 游戏适件用：这个包给 <adapter> 的全权限代码路径（包启用、manifest adapter= 对得上才给）
         local p = EXT.byName[name]
         if p and p.state == "on" and p.client and p.adapter == adapter and p.client:match("^[%w_%-%.]+%.lua$") then return p.dir .. "/" .. p.client end
@@ -343,8 +350,8 @@ return function(ctx)
         -- 11-15 用户："这种多个平级的确认会导致界面放不下，要么多一层 title 各自显示"、"我同意协议和启用应该是一个意思"：
         -- 这里只列条款标题（点开 ctext 页看全文）；启用 = 同意全部条款，停用 = 一起撤回（没有单项撤回了）
         local keys = {}
-        for _, k in ipairs(EXT.ownedKeys(p.name)) do if k ~= pendKey then keys[#keys + 1] = k end end
-        local allKeys = EXT.ownedKeys(p.name)
+        for _, k in ipairs(EXT.pageKeys(p.name)) do if k ~= pendKey then keys[#keys + 1] = k end end
+        local allKeys = EXT.pageKeys(p.name)
         if #keys > 0 then
             items[#items + 1] = { label = T("启用这个插件 = 同意下面这些条款（点开看全文）：", "ENABLING THIS PLUGIN = AGREEING TO THESE TERMS (OPEN TO READ):"), col = COL.label }
             CONSENT.titleRows(items, keys)
@@ -409,20 +416,22 @@ return function(ctx)
         else
             items[#items + 1] = { label = T("扩展包默认停用；启用 / 停用后要重启游戏。", "EXTENSIONS ARE OFF BY DEFAULT. ENABLING OR DISABLING ONE TAKES EFFECT AFTER A GAME RESTART."), col = COL.orange }
         end
+        local terms = false
         for _, p in ipairs(EXT.list) do
             local st = stateLabel(p)
             items[#items + 1] = { label = string.format("■ %s  v%s  %s%s", p.title or p.name, tostring(p.version), st, p.author ~= "" and ("  " .. T("作者：", "by ") .. p.author) or ""),
                                   col = EXT.restartPending(p) and COL.orange or p.state == "on" and COL.green or p.state == "off" and COL.label or COL.orange }
             if p.why then items[#items + 1] = { label = "    " .. p.why, col = COL.orange } end
-            local keys, agreed = EXT.ownedKeys(p.name), 0
+            local keys, agreed = EXT.pageKeys(p.name), 0
+            if #keys > 0 then terms = true end
             for _, k in ipairs(keys) do if CONSENT.has(k) then agreed = agreed + 1 end end
-            items[#items + 1] = { label = "    " .. T("打开插件页（说明 / 条款 / 启用停用）…", "OPEN (INFO / TERMS / ON-OFF)...")
+            items[#items + 1] = { label = "    " .. (#keys > 0 and T("打开插件页（说明 / 条款 / 启用停用）…", "OPEN (INFO / TERMS / ON-OFF)...") or T("打开插件页（说明 / 启用停用）…", "OPEN (INFO / ON-OFF)..."))
                                           .. (#keys > 0 and string.format(T("  同意项 %d（已同意 %d）", "  %d consent items (%d agreed)"), #keys, agreed) or ""),
                                   act = page("ext:" .. p.name) }
         end
         -- 11-13 用户没看懂原来那句（"由各自作者负责；对外发包都要先经你同意（见隐私说明）"），且基底隐私说明里已没有扩展包的内容
         items[#items + 1] = { label = T("扩展包不是这个模组自带的功能，由它的作者负责。", "Extensions are not part of this mod; their authors are responsible for them."), col = COL.label }
-        items[#items + 1] = { label = T("启用 = 同意列出的条款（点开看全文）；停用一起撤回。", "Enabling a plugin on its page = agreeing to the terms it lists (open them to read); restart to apply. Disabling withdraws them."), col = COL.label }
+        if terms then items[#items + 1] = { label = T("启用 = 同意列出的条款（点开看全文）；停用一起撤回。", "Enabling a plugin on its page = agreeing to the terms it lists (open them to read); restart to apply. Disabling withdraws them."), col = COL.label } end
         items[#items + 1] = { label = T("返回", "BACK"), act = page("settings") }
         return items
     end
