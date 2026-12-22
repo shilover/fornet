@@ -77,12 +77,12 @@ CONSENT.TEXT = {
     -- 12-21 在线模式（标题栏开关）：没在房间里时，同一张图、离得近、也开着的玩家互相看得到（只显示）
     -- 大厅服务器只介绍、玩家之间直连；ver 改了会再问一次
     online = { ver = 3,
-        zh = { "开着「附近」时，模组每秒约 1 次把你所在的地图和大概位置发给你填的大厅服务器；服务器只把同一张图、离你近、也开着「附近」的几位玩家互相介绍（给彼此的地址），不转发你的数据，不存盘，几秒没收到就忘。",
+        zh = { "开着「附近」时，模组每秒约 1 次把你的角色在哪张游戏地图、大概在什么位置（不是你现实中的位置）发给你填的大厅服务器；服务器只把同一张图、离你近、也开着「附近」的几位玩家互相介绍（给彼此的地址），不转发你的数据，不存盘，几秒没收到就忘。",
                "之后你的昵称、位置、朝向、当前动作、外观（皮肤 / 武器）、邀请和快捷短语（只传编号）每秒约 5 次直接发给这几位玩家（在房间里时只每秒 1 次、标\"房间中\"），他们的也直接发给你。直连时附近的玩家能看到你的 IP 地址。",
                "直连打洞不通时改走桥接：要是对方不是你的桥接好友，服务器会把你的桥接平台账号转给这一位一次（服务器不记），他能看到你的账号；桥接也不通就互相看不到。",
                "开了「隐藏我的 IP」时不和服务器说话、不和任何人直连，只能经桥接看到你的桥接好友（对方也只能这样看到你；要先在系统设置里打开显示桥接好友）。",
                "只显示、不能互相攻击，也不会改你的存档；邀请要你点\"加入\"才会进房。随时在标题栏关掉；换了服务器地址会再问一次。" },
-        en = { "While Nearby is on, the mod sends your map and rough position to the lobby server you set about once a second; the server only introduces a few nearby players on the same map who also have Nearby on to each other (giving each other's address). It does not relay your data, stores nothing and forgets you after a few seconds.",
+        en = { "While Nearby is on, the mod sends your character's game map and rough in-game position (not your real location) to the lobby server you set about once a second; the server only introduces a few nearby players on the same map who also have Nearby on to each other (giving each other's address). It does not relay your data, stores nothing and forgets you after a few seconds.",
                "Your name, position, facing, current move, look (outfit / weapons), invites and quick phrases (numbers only) then go directly to those players about 5 times a second (once a second inside a room, marked 'in a room'), and theirs come directly to you. With a direct connection, nearby players can see your IP address.",
                "If a direct connection cannot be made, the bridge is used instead: if that player is not your bridge friend, the server passes your bridge account to that one player once (the server keeps nothing), so they can see your account. If the bridge fails too, you do not see each other.",
                "With 'Hide my IP' on you do not talk to the server or connect to anyone directly: you can only see your bridge friends over the bridge (and they only see you that way; showing bridge friends must be on in system settings).",
