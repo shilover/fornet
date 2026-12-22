@@ -679,7 +679,7 @@ local function joinItem(t, inList)
                  act = function()
                      if not NETUI.hasBridge() then     -- 没装桥接扩展包（公开版 / 没有桥接平台扩展）：进不了，提示而不是发注定被拒的 join
                          local svc = NETUI.bridgeSvc()
-                         netuiFlash(T("这间房的对局走" .. svc .. "，要装了桥接扩展包并在它的插件页启用才能进", "THIS ROOM PLAYS OVER " .. svc:upper() .. "; NEEDS THE " .. svc:upper() .. " EXTENSION"), COL_ORANGE); return
+                         netuiFlash(T("这间房只能走" .. svc .. "，你这边没有可用的" .. svc .. "，请换一间房", "THIS ROOM IS " .. svc:upper() .. "-ONLY AND NONE IS AVAILABLE HERE; PICK ANOTHER ROOM"), COL_ORANGE); return
                      end
                      local cmdName = watchRoom and "spectate" or (isMp and "mpjoin" or "join")
                      -- 主机设成一直桥接的房：客机不看自己的设置，只要同意过桥接（没同意就先问）

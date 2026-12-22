@@ -591,7 +591,7 @@ namespace ForNet
                 // 0.34 评审：从"最近"页 / 手输房间号进桥接平台房时 Lua 不知道它是桥接平台房、没问过 steam_match——这里兜底：自己没开"对局走 " + Bridge.Svc就不进
                 if ((bridgeRoom || mpAlwaysBridge) && role == "client" && (!bridgeUsable || !(Consent.All || Consent.Has("bridge_match"))))     // 看能不能、同意没，不看自己的设置
                 {
-                    Warn(!bridgeUsable ? L.T("这间房主机设成一直桥接：要装上桥接扩展包并在它的插件页启用（重启游戏生效）", "The host set this room to always use the bridge: install and enable the bridge extension (restart the game)")
+                    Warn(!bridgeUsable ? L.T("这间房只能走桥接，你这边没有可用的桥接，请换一间房", "This room is bridge-only and no bridge is available on your side; pick another room")
                                        : L.T("这间房主机设成一直桥接：先同意桥接（面板会问）", "The host set this room to always use the bridge: agree to the bridge first (the panel asks)"));
                     return false;
                 }
