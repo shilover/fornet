@@ -306,7 +306,7 @@ namespace ForNet
             if (Consent.All) return true;
             string v, m = Mode, mk;
             if (m == "ai") return true;
-            if (LanOnly(cmd, d)) return true;
+            if (LanOnly(d)) return true;
             Consent.Refresh();     // 面板刚点完同意就发命令：别用最多 2 秒前读的那份
             mk = Modes.IsBridge(m) ? "bridge_match" : m;
             var keys = new List<string> { "play", mk };
@@ -328,32 +328,18 @@ namespace ForNet
             return true;
         }
 
-        // 12-22：数据只在局域网里（不经服务器、不走桥接）就不用同意。加入 / 观战只认内网地址。Lua CONSENT.lanOnly 是同一套规则，改要两边一起改
-        bool LanOnly(string cmd, Dictionary<string, string> d)
+        // 12-22：局域网方式不经服务器、也不走桥接，开房 / 加入 / 观战一律不用同意。Lua CONSENT.lanOnly 是同一套规则，改要两边一起改
+        bool LanOnly(Dictionary<string, string> d)
         {
             string v;
             if (Mode != "lan" || (d.TryGetValue("bridge", out v) && v == "1")) return false;
-            if (cmd == "host") return !cfg.BridgeRoom;
-            return LanAddr(d.TryGetValue("target", out v) ? v : "");
-        }
-        public static bool LanAddr(string t)
-        {
-            t = (t ?? "").Trim();
-            if (t.StartsWith("[")) { int e = t.IndexOf(']'); if (e < 0) return false; t = t.Substring(1, e - 1); }
-            else if (t.IndexOf(':') >= 0 && t.IndexOf(':') == t.LastIndexOf(':')) t = t.Substring(0, t.IndexOf(':'));
-            System.Net.IPAddress ip;
-            if (!System.Net.IPAddress.TryParse(t, out ip)) return false;
-            if (System.Net.IPAddress.IsLoopback(ip)) return true;
-            var b = ip.GetAddressBytes();
-            if (b.Length == 16) return ip.IsIPv6LinkLocal || (b[0] & 0xFE) == 0xFC;
-            if (t.Split('.').Length != 4) return false;
-            return b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 169 && b[1] == 254);
+            return !(d.TryGetValue("target", out v) && (v.StartsWith("bridge:") || v.StartsWith("room:")));
         }
 
         // 从房间列表 / 好友页点进多人房走的是 join 命令，ConsentGate 那时还不知道是多人房；认出是多人房后再补查 consent_mp
-        bool MpJoinConsent(string target)
+        bool MpJoinConsent()
         {
-            if ((Mode == "lan" && LanAddr(target)) || Consent.All || Consent.Has("mp")) return true;
+            if (Mode == "lan" || Consent.All || Consent.Has("mp")) return true;
             Warn(L.T("这一步要先同意（面板会问）：", "This needs your consent first (the panel asks): ") + "mp");
             try { NetLog.W("同意兜底：拒绝 join 多人房（缺 consent_mp）"); } catch (Exception) { }
             return false;
@@ -445,7 +431,7 @@ namespace ForNet
                 if (code.Length < 4 || code.Length > 16 || code.IndexOfAny(new[] { ' ', '|', ':', '.' }) >= 0
                     || (at >= 0 && LobbyServer.Resolve(room.Substring(at + 1)) == null)) { Warn(L.T("这不是房间号：", "Not a room code: ") + text); return; }
                 if (roomMp.ContainsKey(text) || roomMp.ContainsKey(code.Trim().ToUpperInvariant()) || roomMp.ContainsKey("room:" + code.Trim().ToUpperInvariant()))
-                { if (!MpJoinConsent(text)) return; nextMpJoin = true; }
+                { if (!MpJoinConsent()) return; nextMpJoin = true; }
                 StartSession("client", null, 0, room);
                 return;
             }
@@ -454,11 +440,11 @@ namespace ForNet
                 ulong id = Addr.BridgeId(text);
                 if (id == 0) { Warn(L.T("这不是有效的桥接 ID：", "Not a valid bridge ID: ") + text); return; }
                 if (roomMp.ContainsKey(text) || roomMp.ContainsKey("bridge:" + id) || roomMp.ContainsKey(id.ToString()))
-                { if (!MpJoinConsent(text)) return; nextMpJoin = true; }
+                { if (!MpJoinConsent()) return; nextMpJoin = true; }
                 StartSession("client", null, id);     // 0.34 评审：不记 recent_steam=（明文平台账号 ID落盘）
                 return;
             }
-            if (roomMp.ContainsKey(text)) { if (!MpJoinConsent(text)) return; nextMpJoin = true; }
+            if (roomMp.ContainsKey(text)) { if (!MpJoinConsent()) return; nextMpJoin = true; }
             var ep = Addr.ParseDirect(text, Session.GamePort);
             if (ep == null) { Warn(L.T("认不出这个地址：", "Can't resolve this address: ") + text); return; }
             if (StartSession("client", ep, 0) && remember) cfg.Remember(Mode, ep.Port == Session.GamePort ? ep.Address.ToString() : ep.ToString());

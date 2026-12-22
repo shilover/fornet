@@ -273,26 +273,13 @@ function CONSENT.cancelPending()
 end
 
 -- netuiCmd 的闸门：host / join / airoom on=1 按方式查需要的键；都同意过返回 true
--- 12-22：数据只在局域网里（不经服务器、不走桥接）就不用问。加入 / 观战只认内网地址；公网 IP、域名、虚拟局域网的公网段照旧问。
+-- 12-22 用户：局域网方式不经服务器、也不走桥接，开房 / 加入 / 观战一律不问（填什么地址都一样，地址是玩家自己填的）。
 -- 联机程序 Program.LanOnly 是同一套规则，改要两边一起改
-function CONSENT.lanAddr(t)
-    t = (t or ""):gsub("%s+", ""):lower()
-    local v6 = t:match("^%[([%x:%%%w]+)%]")
-    if not v6 and select(2, t:gsub(":", "")) > 1 then v6 = t end
-    if v6 then return v6 == "::1" or v6:match("^fe[89ab]%x:") ~= nil or v6:match("^f[cd]%x%x:") ~= nil end
-    local a, b, c, d = t:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
-    if not a then a, b, c, d = t:match("^(%d+)%.(%d+)%.(%d+)%.(%d+):%d+$") end
-    if not a then return false end
-    a, b = tonumber(a), tonumber(b)
-    return a == 10 or a == 127 or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31) or (a == 169 and b == 254)
-end
 function CONSENT.lanOnly(cmd, extra, lb)
     extra = extra or ""
     if cmd == "airoom" or cmd == "airoommode" then return (extra:match("mode=(%w+)") or lb.airoommode or "lan") == "lan" end
     if cmd == "host" and lb.mode == "ai" then return (lb.airoommode or "lan") == "lan" end
-    if lb.mode ~= "lan" or extra:find("bridge=1", 1, true) then return false end
-    if cmd == "host" then return lb.bridgeroom ~= "2" end
-    return CONSENT.lanAddr(extra:match("target=([^\n]*)"))
+    return lb.mode == "lan" and not extra:find("bridge=1", 1, true) and not extra:find("target=bridge:", 1, true) and not extra:find("target=room:", 1, true)
 end
 function CONSENT.gate(cmd, extra, replay)
     local keys
