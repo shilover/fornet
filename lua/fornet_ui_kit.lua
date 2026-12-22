@@ -334,6 +334,8 @@ function K.input()
     local t = now()
     local hook = K.hookN > K.hookSeen
     K.hookSeen = K.hookN
+    -- 左键钩子是全局的：切到别的窗口点一下它也会响，坐标又照样读得到。鼠标真在这个窗口上（按钮悬停着）才算
+    if hook then local okH, hov = pcall(function() return S.btn:IsHovered() end); if okH and hov == false then hook = false end end
     if hook and not (K.edgeAt and t - K.edgeAt < 0.2) then K.press, K.hookAt = true, t
     elseif down and not K.down and not (K.hookAt and t - K.hookAt < 0.2) then K.press, K.edgeAt = true, t end
     K.down, K.held = down, down
