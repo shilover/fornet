@@ -273,17 +273,43 @@ function CONSENT.cancelPending()
 end
 
 -- netuiCmd 的闸门：host / join / airoom on=1 按方式查需要的键；都同意过返回 true
+-- 12-22：数据只在局域网里（不经服务器、不走桥接）就不用问。加入 / 观战只认内网地址；公网 IP、域名、虚拟局域网的公网段照旧问。
+-- 联机程序 Program.LanOnly 是同一套规则，改要两边一起改
+function CONSENT.lanAddr(t)
+    t = (t or ""):gsub("%s+", ""):lower()
+    local v6 = t:match("^%[([%x:%%%w]+)%]")
+    if not v6 and select(2, t:gsub(":", "")) > 1 then v6 = t end
+    if v6 then return v6 == "::1" or v6:match("^fe[89ab]%x:") ~= nil or v6:match("^f[cd]%x%x:") ~= nil end
+    local a, b, c, d = t:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if not a then a, b, c, d = t:match("^(%d+)%.(%d+)%.(%d+)%.(%d+):%d+$") end
+    if not a then return false end
+    a, b = tonumber(a), tonumber(b)
+    return a == 10 or a == 127 or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31) or (a == 169 and b == 254)
+end
+function CONSENT.lanOnly(cmd, extra, lb)
+    extra = extra or ""
+    if cmd == "airoom" or cmd == "airoommode" then return (extra:match("mode=(%w+)") or lb.airoommode or "lan") == "lan" end
+    if cmd == "host" and lb.mode == "ai" then return (lb.airoommode or "lan") == "lan" end
+    if lb.mode ~= "lan" or extra:find("bridge=1", 1, true) then return false end
+    if cmd == "host" then return lb.bridgeroom ~= "2" end
+    return CONSENT.lanAddr(extra:match("target=([^\n]*)"))
+end
 function CONSENT.gate(cmd, extra, replay)
     local keys
     local isMp = cmd == "mphost" or cmd == "mpjoin"     -- 11-14：多人房另加 mp（房里所有人都能看到你的 IP）
     if cmd == "mphost" then cmd = "host" elseif cmd == "mpjoin" then cmd = "join" end     -- 0.35 mesh 多人房：开 / 进房和 1v1 一样要同意
-    if cmd == "mode" then     -- 0.34 评审：切到服务器大厅 / 排位 / 局域网就会向服务器 / 局域网发查询，选标签时就问（本地 AI 不问）
+    local lan = (cmd == "host" or cmd == "join" or cmd == "spectate" or cmd == "airoom" or cmd == "airoommode")
+                and CONSENT.lanOnly(cmd, extra, netuiRead(now()) or {})
+    if cmd == "mode" and not (extra or ""):find("mode=bridge", 1, true) then
+        return true     -- 12-22 用户：看标签页不问。没同意时联机程序不向服务器发任何东西，局域网标签只听广播；开房 / 加入 / 开房间列表时再问
+    elseif lan then keys = {}
+    elseif cmd == "mode" then     -- 0.34 评审：切到服务器大厅 / 排位 / 局域网就会向服务器 / 局域网发查询，选标签时就问（本地 AI 不问）
         local m = (extra or ""):match("mode=(%w+)")
         if not m or m == "ai" then return true end
         keys = { "play", CONSENT.MODE_KEY[m] or m }
     elseif cmd == "airoommode" then     -- AI 等人房间换方式：按新方式问
         local m = (extra or ""):match("mode=(%w+)")
-        if not m then return true end
+        if not m or (netuiRead(now()) or {}).airoom ~= "1" then return true end     -- 开关没开：只记下方式，打开时再问
         keys = { "play", CONSENT.MODE_KEY[m] or m }
     elseif cmd == "host" or cmd == "join" or cmd == "spectate" then
         local lb = netuiRead(now()) or {}
@@ -313,7 +339,7 @@ function CONSENT.gate(cmd, extra, replay)
         netuiFlash(T("没装多人模块：只能开 / 加入旧版 1v1 房间", "NO MULTIPLAYER MODULE: CLASSIC 1V1 ROOMS ONLY"))
         return false
     end
-    if isMp then
+    if isMp and not lan then
         keys[#keys + 1] = "mp"
         local extra = {}
         for k in pairs(CONSENT.WITH_MP) do if CONSENT.TEXT[k] then extra[#extra + 1] = k end end

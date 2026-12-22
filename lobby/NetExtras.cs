@@ -829,6 +829,7 @@ namespace ForNet
             if (netDir == null) return false;
             try { return File.Exists(Path.Combine(netDir, "..", "mods", name, "on.txt")); } catch (Exception) { return false; }
         }
+        public static void Refresh() { readAt = DateTime.MinValue; }
         public static bool Has(string key)
         {
             if (All) return true;
