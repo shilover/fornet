@@ -353,7 +353,7 @@ const serverRoomBanned = (room, from, now) => {
 const serverRoomHost = (room, p) => `${WS}|SHOST|${room.id}|${p.pid}|${room.players.size}|${room.kind}|${p.token}`;
 
 function serverRoomRoster(room) {
-    return [...room.players.values()].sort((a, b) => a.pid - b.pid).map((p) => `${p.pid}:${clean(p.nick, 24) || '玩家' + p.pid}`).join(',');
+    return [...room.players.values()].sort((a, b) => a.pid - b.pid).map((p) => `${p.pid}:${showName(clean(p.nick, 24)) || '玩家' + p.pid}`).join(',');
 }
 
 function sendServerRoomRoster(room) {
@@ -392,7 +392,7 @@ function serverRoomIntros(room) {
             let token = room.pairs.get(key);
             if (!token) { token = newId(10); room.pairs.set(key, token); }
             const mh = room.kind === '1v1' && q.pid === 1 ? 1 : 0;
-            send(`${WS}|SMESH|${q.pid}|${q.ep}|${clean(q.local, 32)}|${token}|${clean(q.nick, 24) || '玩家' + q.pid}|${mh}`, p.ep);
+            send(`${WS}|SMESH|${q.pid}|${q.ep}|${clean(q.local, 32)}|${token}|${showName(clean(q.nick, 24)) || '玩家' + q.pid}|${mh}`, p.ep);
         }
     }
 }
@@ -509,7 +509,7 @@ function serverRoomChat(room, from, token, text, size, now) {
     const body = control
         ? `@duel@${p.pid}:${text.slice(6).replace(/[\t\r\n]/g, ' ')}`
         : clean(text, 200);
-    const msg = `${WS}|SCHAT|${p.pid}|${clean(p.nick, 24) || '玩家' + p.pid}|${body}`;
+    const msg = `${WS}|SCHAT|${p.pid}|${showName(clean(p.nick, 24)) || '玩家' + p.pid}|${body}`;
     for (const q of room.players.values()) if (q !== p) send(msg, q.ep);
 }
 
@@ -712,7 +712,7 @@ function serverRoomPick(room, p, prop, now) {
     const d = Math.hypot(p.pos.x - at.x, p.pos.y - at.y, p.pos.z - at.z);
     if (d > room.pickRange) { send(`${WS}|SPICKERR|${prop}|far`, p.ep); return; }
     room.taken.set(prop, p.pid);
-    const msg = `${WS}|SPICKED|${prop}|${p.pid}|${clean(p.nick, 24) || '玩家' + p.pid}`;
+    const msg = `${WS}|SPICKED|${prop}|${p.pid}|${showName(clean(p.nick, 24)) || '玩家' + p.pid}`;
     for (const q of room.players.values()) send(msg, q.ep);
     log(`[room] ${room.id} 捡道具 ${prop} → ${p.pid}（距离 ${d.toFixed(1)}）`);
 }
@@ -780,6 +780,8 @@ function sockFor(to, fam) {
     return socks.find((s) => s.kind === fam) || socks.find((s) => s.kind === 46) || null;
 }
 let ranked = null;
+// 发给别人看的名字（房间名 / 成员昵称 / 发言人）：游戏自己的模块带 maskName 就先过一遍（屏蔽词换成 *），没有 = 原样；登记的原名不改
+const showName = (s) => (ranked && ranked.maskName ? ranked.maskName(s) : s);
 if (RANKED_FILE) {
     try {
         // 排位模块不在 4net 里，由游戏自己提供；默认还是和本文件同目录（线上部署就是这样放的），--ranked-module 可指定别处
@@ -1042,7 +1044,7 @@ function onControl(f, from, text) {
             const all = own.concat([...remote.values()].sort(order));
             const list = (wanted ? all.filter((r) => r.id === wanted) : all).slice(0, MAX_LIST);
             // 第 8 列 = 能观战（主机认观战、这台开了中转、是这台自己的房间）； 第 11 列 2 = 直连失败时走桥接； 第 12 列 = 多人信息
-            send(`${WS}|ROOMS\n` + list.map((r) => `${r.id}\t${r.name}\t${r.map}\t${r.full ? 1 : 0}\t${r.home}\t${r.ranked ? 1 : 0}\t${r.title || ''}\t${r.watch && (RELAY_WATCH || r.hosted) && !r.home ? 1 : 0}\t${r.aiFight ? 1 : 0}\t${r.bh || ''}\t${r.bridgeRoom ? 1 : r.bridgeFallback ? 2 : 0}\t${mpInfo(r)}`).join('\n'), from);     // 0.34 第 11 列 = 对局走桥接平台
+            send(`${WS}|ROOMS\n` + list.map((r) => `${r.id}\t${showName(r.name)}\t${r.map}\t${r.full ? 1 : 0}\t${r.home}\t${r.ranked ? 1 : 0}\t${r.title || ''}\t${r.watch && (RELAY_WATCH || r.hosted) && !r.home ? 1 : 0}\t${r.aiFight ? 1 : 0}\t${r.bh || ''}\t${r.bridgeRoom ? 1 : r.bridgeFallback ? 2 : 0}\t${mpInfo(r)}`).join('\n'), from);     // 0.34 第 11 列 = 对局走桥接平台
             return;
         }
         case 'WATCH': {
@@ -1414,7 +1416,7 @@ function upstreamTick() {
         const own = [...rooms.values()].filter((r) => !r.ranked);
         if (own.length === 0) send(`${WS}|PUSH`, u.ep);      // 没房间也推一次空的：拿 PUSHOK 知道自己的公网地址
         for (let i = 0; i < own.length; i += PUSH_CHUNK) {
-            send(`${WS}|PUSH\n` + own.slice(i, i + PUSH_CHUNK).map((r) => `${r.id}\t${r.name}\t${r.map}\t${r.full ? 1 : 0}`).join('\n'), u.ep);
+            send(`${WS}|PUSH\n` + own.slice(i, i + PUSH_CHUNK).map((r) => `${r.id}\t${showName(r.name)}\t${r.map}\t${r.full ? 1 : 0}`).join('\n'), u.ep);
         }
         send(`${WS}|LIST`, u.ep);
     }
