@@ -54,8 +54,8 @@ function NETUI.upnpInfo(lb, items)
 end
 CONSENT.TEXT = {
     play = { ver = 1,
-        zh = { "和对手联机时，会把你的位置、出招、血量 / 杀气、装备外观、快捷语发给对手，每个包带本机随机生成的安装号（net\\uid.txt，只用来拉黑 / 记最近一起玩过，不是任何平台账号）；", "接受房主的房间规则和数值表（只在这一局生效、不保存）；", "本机记一条\"最近一起玩过\"（只在你电脑上，30 天后自动删）。" },
-        en = { "While playing online, your position, moves, health / energy, outfit and quick phrases are sent to the opponent, each packet tagged with a random install id generated on this PC (net\\uid.txt; only for blocking / recent players, not a platform account);", "the host's room rules and stat table apply for this match only (not saved);", "a local 'recently played with' entry is kept on your PC only (auto-deleted after 30 days)." } },
+        zh = { "和对手联机时，会把你的位置、出招、血量 / 杀气、装备外观、快捷语发给对手，每个包带本机随机生成的安装号（net\\uid.txt，只用来拉黑 / 记最近一起玩过 / 认出退出后回来的人，不是任何平台账号）；", "接受房主的房间规则和数值表（只在这一局生效、不保存）；", "本机记一条\"最近一起玩过\"（只在你电脑上，30 天后自动删）。" },
+        en = { "While playing online, your position, moves, health / energy, outfit and quick phrases are sent to the opponent, each packet tagged with a random install id generated on this PC (net\\uid.txt; only for blocking / recent players / recognising you when you come back, not a platform account);", "the host's room rules and stat table apply for this match only (not saved);", "a local 'recently played with' entry is kept on your PC only (auto-deleted after 30 days)." } },
     lan = { ver = 1,
         zh = { "局域网方式会向同一局域网广播你的昵称、房间名和地图。" },
         en = { "LAN mode broadcasts your name, room name and map to the local network." } },
