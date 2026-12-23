@@ -516,7 +516,10 @@ local function editCommit()
     editEnd("回车")
     if s == "" then return end
     out("联机面板：输入「%s」→ %s", e.kind == "secret" and "***" or s, e.kind)   -- 密码不进日志
-    if e.kind == "join" then NETUI.sel = 1; netuiCmd("join", "target=" .. s .. "\n")
+    if e.fn then      -- 玩法 mod 自己要的一段文字（ui.ask）
+        local ok, err = pcall(e.fn, s)
+        if not ok then out("!! 输入框回调出错：%s", tostring(err)) end
+    elseif e.kind == "join" then NETUI.sel = 1; netuiCmd("join", "target=" .. s .. "\n")
     elseif e.kind == "mpjoin" then NETUI.sel = 1; netuiCmd("mpjoin", "target=" .. s .. "\n")     -- 多人混战 ②
     elseif e.kind == "name" then netuiCmd("name", "name=" .. s .. "\n")
     elseif e.kind == "port" then netuiCmd("port", "port=" .. s .. "\n")
