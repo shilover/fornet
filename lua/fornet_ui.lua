@@ -460,11 +460,19 @@ local function inputMode(ui)
     -- v0.27.12 面板是旧地图的：先丢掉、这次按没有面板处理（只给游戏），下一轮 guiShow → guiRoot 重建后再放鼠标
     if GUI.on and not GUI.fresh() then out("鼠标面板：地图换过了，旧面板不用，重建"); GUI.drop() end
     local mouse = (NETUI.open and GUI.on) and true or false
+    -- 手柄（宿主给 U.pad = { active, hold, release }）：UIOnly 时引擎不把手柄键交给游戏，谁也读不到 → 改成"游戏和界面都收"，
+    -- 游戏那边的动作键由宿主先摘掉（hold）；摘不掉就照旧 UIOnly，只能用鼠标
+    local P = U.pad
+    local pad = P ~= nil and (ui or mouse) and P.active() and P.hold() or false
     local ok, err = pcall(function()
         local lib = StaticFindObject(WBL)
         if ui then
             if not (NETUI.box and valid(NETUI.box.eb)) then error("输入框没了") end
-            lib:SetInputMode_UIOnlyEx(pc, NETUI.box.eb, 0, false); NETUI.box.eb:SetKeyboardFocus()
+            if pad then lib:SetInputMode_GameAndUIEx(pc, NETUI.box.eb, 0, false, false) else lib:SetInputMode_UIOnlyEx(pc, NETUI.box.eb, 0, false) end
+            NETUI.box.eb:SetKeyboardFocus()
+        elseif mouse and pad then
+            lib:SetInputMode_GameAndUIEx(pc, nil, 0, false, false)
+            lib:SetFocusToGameViewport()      -- 焦点在界面按钮上的话，方向键 / A 会被它吃掉
         elseif mouse then lib:SetInputMode_UIOnlyEx(pc, GUI.focusable and GUI.w or nil, 0, false)
         elseif STG.locked then lib:SetInputMode_UIOnlyEx(pc, nil, 0, false)     -- 硬直关着输入：关面板也别开回
         else lib:SetInputMode_GameOnly(pc, false) end
@@ -472,7 +480,9 @@ local function inputMode(ui)
     end)
     GUI.lostAt = nil            -- v0.26.4 guiMouseTick：重新开始数"面板丢焦点"
     if not ok then out("!! 切换输入模式失败：%s", tostring(err)) end
+    if P and not (pad and ok) then P.release() end
 end
+U.inputMode = inputMode
 
 -- 硬直关输入：面板 / 输入框开着时不另外关；开回时按面板的状态来（先把 locked 放下再调 inputMode）
 STG.uiBusy = function() return (NETUI.open and GUI.on) or NETUI.edit ~= nil end
@@ -1098,6 +1108,7 @@ end
 local function netuiSetOpen(open, why)
     editEnd(why)
     NETUI.open = open
+    if U.pad and U.pad.onOpen then U.pad.onOpen(open, why) end
     out("联机面板 %s（%s）", open and "打开" or "关闭", why)
     if open then
         local C = consent()

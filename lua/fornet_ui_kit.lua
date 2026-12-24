@@ -73,7 +73,7 @@ function K.build(pc)
 end
 function K.root() return S and S.w end
 function K.alive() return S ~= nil and valid(S.w) end
-function K.drop() S = nil; K.S = nil; K.down, K.hookSeen = false, K.hookN or 0 end
+function K.drop() S = nil; K.S = nil; K.navReset(); K.nav.hits, K.nav.areas = {}, {}; K.down, K.hookSeen = false, K.hookN or 0 end
 
 -- ---------------------------------------------------------------- 资源
 K.LOAD_PER_TICK = 1
@@ -348,13 +348,112 @@ function K.input()
             if math.abs(o - MID) > MID * 0.5 then S.off = MID; S.scroll:SetScrollOffset(MID) else S.off = o end
         end
     end)
+    K.navStep()
+end
+-- ---------------------------------------------------------------- 方向焦点（手柄）
+-- 不逐页改：每个 K.hit 都登记自己的方块，方向键在上一拍的方块里挑那个方向最近的；选中的方块中心当鼠标位置用，
+-- 所以悬停高亮、点击、按钮动作全走原来的代码。宿主：K.nav.on 开关；K.navKey("up"/"down"/"left"/"right"/"ok"/"scrollup"/"scrolldown")；
+-- 换页时 K.navReset()。能滚的区域用 K.area 登记，走到边上就滚一格
+K.nav = { on = false, hits = {}, areas = {}, q = {}, nudge = 0 }
+function K.navKey(what) local q = K.nav.q; if #q < 4 then q[#q + 1] = what end; K.nav.at = now() end
+function K.navReset() local N = K.nav; N.x, N.y, N.cur, N.q = nil, nil, nil, {} end
+local function inBox(b, x, y) return x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h end
+local function gapOf(a1, a2, b1, b2) return math.max(0, b1 - a2, a1 - b2) end
+-- cur 往 dir 方向最近的一个：先看隔多远，再看有没有错开
+function K.navPick(list, cur, dir)
+    local best, bs
+    local ccx, ccy = cur.x + cur.w / 2, cur.y + cur.h / 2
+    for _, b in ipairs(list) do
+        local cx, cy = b.x + b.w / 2, b.y + b.h / 2
+        local ahead, along, side, off
+        if dir == "up" or dir == "down" then
+            ahead = dir == "down" and cy - ccy or ccy - cy
+            along, side, off = gapOf(cur.y, cur.y + cur.h, b.y, b.y + b.h), gapOf(cur.x, cur.x + cur.w, b.x, b.x + b.w), math.abs(cx - ccx)
+        else
+            ahead = dir == "right" and cx - ccx or ccx - cx
+            along, side, off = gapOf(cur.x, cur.x + cur.w, b.x, b.x + b.w), gapOf(cur.y, cur.y + cur.h, b.y, b.y + b.h), math.abs(cy - ccy)
+        end
+        if ahead > 4 and not (along == 0 and side > 0) then      -- 前进方向上根本没错开、只是旁边的，不算
+            local s = along + side * 2.5 + off * 0.12 + ahead * 0.02
+            if not bs or s < bs then best, bs = b, s end
+        end
+    end
+    return best
+end
+function K.navStep()
+    local N = K.nav
+    local last, areas = N.hits, N.areas
+    N.hits, N.areas, N.nudge = {}, {}, 0
+    if not N.on then N.q, N.cur, N.mx = {}, nil, nil; return end
+    -- 鼠标动了（离上次按手柄 0.3 秒以上，游戏自己会挪一下指针）= 换回鼠标，再按方向键又回来
+    local t = now()
+    if #N.q > 0 then N.mouse = false end
+    if K.mx then
+        if t - (N.at or 0) < 0.3 or not N.mx then N.mx, N.my = K.mx, K.my
+        elseif math.abs(K.mx - N.mx) > 6 or math.abs(K.my - N.my) > 6 then N.mouse = true end
+    end
+    if N.mouse then N.cur = nil; if K.press then N.clicked = true end; return end
+    local ev = table.remove(N.q, 1)
+    K.press, K.held, K.wheel = false, false, 0
+    if #last == 0 then K.mx, K.my, N.cur = nil, nil, nil; if ev then table.insert(N.q, 1, ev) end; return end
+    local cur
+    if N.x then
+        for _, b in ipairs(last) do if inBox(b, N.x, N.y) and not (cur and cur.w * cur.h < b.w * b.h) then cur = b end end
+        if not cur then
+            local bs
+            for _, b in ipairs(last) do
+                local s = gapOf(N.x, N.x, b.x, b.x + b.w) + gapOf(N.y, N.y, b.y, b.y + b.h) * 1.5
+                if not bs or s < bs then cur, bs = b, s end
+            end
+        end
+    end
+    if not cur then      -- 刚换页：正文里最上面、最左边的
+        for _, b in ipairs(last) do
+            if b.y >= K.NAV_TOP and (not cur or b.y < cur.y - 8 or math.abs(b.y - cur.y) <= 8 and b.x < cur.x) then cur = b end
+        end
+        cur = cur or last[1]
+    end
+    local cx, cy = cur.x + cur.w / 2, cur.y + cur.h / 2
+    if ev == "ok" then K.press = true
+    elseif ev == "scrollup" or ev == "scrolldown" then
+        local a
+        for _, r in ipairs(areas) do if inBox(r, cx, cy) then a = r end end
+        if not a then for _, r in ipairs(areas) do if not a or r.w * r.h > a.w * a.h then a = r end end end
+        if a then
+            K.wheel = ev == "scrolldown" and 1 or -1
+            if not inBox(a, cx, cy) then K.mx, K.my, N.x, N.y, N.cur = a.x + a.w / 2, a.y + a.h / 2, cx, cy, cur; return end
+        end
+    elseif ev then
+        if cur.nudge and (ev == "left" or ev == "right") then N.nudge = ev == "right" and 1 or -1
+        else
+            local to = K.navPick(last, cur, ev)
+            if ev == "up" or ev == "down" then
+                for _, r in ipairs(areas) do
+                    if inBox(r, cx, cy) and (ev == "down" and r.more or ev == "up" and r.less)
+                        and not (to and inBox(r, to.x + to.w / 2, to.y + to.h / 2)) then
+                        K.wheel, to = ev == "down" and 1 or -1, nil
+                    end
+                end
+            end
+            if to then cur = to; cx, cy = cur.x + cur.w / 2, cur.y + cur.h / 2 end
+        end
+    end
+    N.x, N.y, N.cur = cx, cy, cur
+    K.mx, K.my = cx, cy
+end
+K.NAV_TOP = 90            -- 顶栏以下算正文
+-- 能滚的区域：less / more = 上面 / 下面还有没露出来的
+function K.area(x, y, w, h, less, more)
+    if K.nav.on and K.layer >= K.modal then K.nav.areas[#K.nav.areas + 1] = { x = x, y = y, w = w, h = h, less = less, more = more } end
 end
 function K.over(x, y, w, h)
     return K.mx ~= nil and K.mx >= x and K.mx < x + w and K.my >= y and K.my < y + h
 end
 -- 可点的一块：返回 悬停, 这一拍点了。弹窗打开时下面的都不响应（K.modal = 当前层号，低于它的不接）
 K.layer, K.modal = 0, 0
-function K.hit(x, y, w, h)
+-- nudge = 左右方向键不移焦点、改数值（K.nav.nudge = ±1，只在焦点就在这块上那一拍）
+function K.hit(x, y, w, h, nudge)
+    if K.nav.on and K.layer >= K.modal then K.nav.hits[#K.nav.hits + 1] = { x = x, y = y, w = w, h = h, nudge = nudge } end
     if K.layer < K.modal or not K.over(x, y, w, h) then return false, false end
     if K.press then K.press = false; return true, true end
     return true, false
