@@ -503,6 +503,7 @@ namespace ForNet
 
         int nextMpMax;          // 多人混战：下一次开的会话是多人房间（人数）/ 按多人加入；开完就清，之后普通开房 / 加入还是 1v1
         bool nextMpJoin;
+        bool nextMpRank;      // 下一次开的多人房间是排位房（mphost rk=1）
         bool nextMpWatch;     // 下一次加入是"观战"（Spectate / 只观战点新版房间）
         bool nextJoinPlay;    // 12-21 下一次加入按上场（在线模式的邀请：mpjoin play=1）
 
@@ -549,6 +550,7 @@ namespace ForNet
             bool mp;
             ParseMpCandTag(row.Length > 11 ? row[11] : "", out mp);
             if (mp) { roomMp[code] = true; roomMp[text] = true; }
+            if (row.Length > 5 && row[5] == "2") roomRank[code] = true; else roomRank.Remove(code);
             return true;
         }
 
@@ -567,6 +569,8 @@ namespace ForNet
             MpCfg.Max = role == "host" ? nextMpMax : 0;
             MpCfg.Join = role == "client" && nextMpJoin;
             MpCfg.JoinWatch = MpCfg.Join && nextMpWatch;
+            MpCfg.Rank = Mode == "server" && (role == "host" ? MpCfg.Max >= 2 && nextMpRank : MpCfg.Join && IsRankRoom(room));
+            nextMpRank = false;
             nextMpMax = 0;
             nextMpJoin = false;
             nextMpWatch = false;
@@ -657,6 +661,8 @@ namespace ForNet
                     if (MpCfg.Max >= 2) { sl.MpTag = currentMpTag; }
                     sl.ServerName = at >= 0 ? "" : cfg.Server;     // 互通过来的房间去的是别的服务器，只显示 IP
                     if (role == "client") { sl.JoinToken = nextToken; nextToken = null; }
+                    if (MpCfg.Rank) sl.RankPid = Rank.Pid;
+                    else if (Mode == "server" && MpCfg.Join && RankWhy().Length == 0) sl.RankOffer = Rank.Pid;     // 手输房间号进来、服务器说这是排位房：账号能用就自动带上再进
                     if (Mode == "ranked") sl.RankPid = Rank.Pid;     // 0.34 排位默认直连就走这里（作废）
                     // 直连失败时走桥接：主机按自己的设置（1 档）；客机按房间（列表第 11 列 = 2）。都要桥在、同意过 bridge_match 才把桥接 ID 交给服务器
                     if (Modes.IsServer(Mode) && !(Mode == "ranked" && Program.RankUdp) && role != "spec" && peer == null)     // 服务器大厅和排位都算（同"一直桥接"的判断）
@@ -685,6 +691,8 @@ namespace ForNet
                     ses.SyncMpTag(currentMpTag);
                     if (sl != null) sl.MpTag = currentMpTag;
                 }
+                else if (MpCfg.Rank && sl != null) sl.MpTag = Session.BuildMpTag("ranked", "0", "idle", null);     // 以后接任房主时挂出去的标签
+                if (Mode == "server" && (MpCfg.Max >= 2 || MpCfg.Join)) ses.Stats = Rank.Stats;     // 多人排位房：本机放的招由插件统计（MpCfg.Rank 时才喂）
                 if (rl != null && Mode == "ranked")
                 {
                     ses.RankPid = Rank.Pid;
@@ -911,7 +919,9 @@ namespace ForNet
 
         const double RankWaitEvery = 5;     // 秒：排位的等人房间还没就绪时多久再看一次
         // 排位的等人房间开不了的原因（"" = 可以开）。startWait 用；Tick 里按同一个判断决定要不要自动重开
-        string RankWaitWhy()
+        string RankWaitWhy() { return RankWhy(); }
+        // 排位房现在能不能开 / 进（"" = 可以）：插件在、同意过、这台服务器开了排位、账号登记好
+        string RankWhy()
         {
             if (!RankedSupport.Available) return L.T("排位扩展包没装 / 没启用（重启游戏生效）", "the ranked extension is not installed / enabled (restart the game)");
             if (!Consent.Has("ranked")) return L.T("还没同意排位（面板会问）", "you haven't agreed to ranked yet (the panel asks)");
@@ -920,6 +930,18 @@ namespace ForNet
             if (sup != 1) return L.T("正在问大厅服务器开没开排位，稍等", "still asking the lobby server whether it has ranked mode");
             if (string.IsNullOrEmpty(Rank.Pid) || Rank.Me.Length == 0) return L.T("排位账号还没和服务器登记好，稍等", "your ranked account isn't registered with the server yet");
             return "";
+        }
+        // 现在开着 / 进着的是不是多人排位房
+        bool MpRankOn { get { return MpCfg.Rank && session != null && (MpCfg.Max >= 2 || MpCfg.Join); } }
+        bool rankUse;      // 面板要用排位（cmd=rankuse）
+        bool RankView { get { return rankUse && Mode == "server" && !cfg.Safe && RankedSupport.Available && Consent.Has("ranked"); } }
+        // 要加入的这间（房间号，可带 @服务器 / room: 前缀）是不是多人排位房
+        bool IsRankRoom(string room)
+        {
+            if (string.IsNullOrEmpty(room)) return false;
+            var t = room.StartsWith("room:") ? room.Substring(5) : room.StartsWith("watch:") ? room.Substring(6) : room;
+            int at = t.IndexOf('@');
+            return roomRank.ContainsKey((at >= 0 ? t.Substring(0, at) : t).Trim().ToUpperInvariant());
         }
         // 排位的等人房间现在能不能开（Tick 里自动重试用）
         bool RankWaitReady { get { return !cfg.Safe && cfg.AiRoom && cfg.AiRoomMode == "ranked" && AiRunning && waitSes == null && RankWaitWhy().Length == 0; } }
@@ -1142,6 +1164,7 @@ namespace ForNet
         readonly Dictionary<string, bool> roomBridge = new Dictionary<string, bool>();   // 0.34 房间号 → 房主开了"对局走 " + Bridge.Svc（房间列表第 11 列）
         readonly Dictionary<string, string> roomPolicySource = new Dictionary<string, string>();
         readonly Dictionary<string, bool> roomMp = new Dictionary<string, bool>();
+        readonly Dictionary<string, bool> roomRank = new Dictionary<string, bool>();     // 房间号 → 多人排位房（列表第 6 列 = 2）
         readonly Dictionary<string, string> candTags = new Dictionary<string, string>();
         string currentMpTag = "m=elim;tm=0;st=idle";
         readonly Dictionary<string, bool> roomFallback = new Dictionary<string, bool>();     // 房间号 → 主机设了"直连失败时走桥接"（列表第 11 列 = 2）

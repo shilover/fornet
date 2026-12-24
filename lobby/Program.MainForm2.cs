@@ -52,6 +52,13 @@ namespace ForNet
                         if (!d.TryGetValue("n", out v) || !int.TryParse(v, out n)) n = MpCfg.Limit;
                         if (d.TryGetValue("bridge", out v) && v == "1" && !AutoBridge("bridge:host")) break;
                         if (Mode != "lan" && Mode != "server" && Mode != "bridge") { Warn(L.T("多人房间仅支持局域网、服务器大厅或桥接", "Multiplayer rooms only support LAN, Server Lobby or Bridge")); break; }
+                        if (d.TryGetValue("rk", out v) && v == "1")     // 多人排位房：要大厅服务器记分，账号得先登记好
+                        {
+                            string rw = Mode != "server" ? L.T("排位房要经大厅服务器开", "Ranked rooms need the lobby server") : RankWhy();
+                            if (rw.Length > 0) { Warn(rw); break; }
+                            nextMpRank = true;
+                            currentMpTag = Session.BuildMpTag("ranked", "0", "idle", null);
+                        }
                         nextMpMax = Math.Max(2, Math.Min(n, MpCfg.Limit));
                         StartSession("host", null);
                     }
@@ -96,6 +103,7 @@ namespace ForNet
                         d.TryGetValue("tm", out tm);
                         d.TryGetValue("st", out st);
                         d.TryGetValue("x", out x);
+                        if (MpRankOn) { m = "ranked"; tm = "0"; }     // 排位房的标签不跟着别的玩法变
                         currentMpTag = Session.BuildMpTag(m, tm, st, x);
                         if (session != null)
                         {
@@ -219,6 +227,9 @@ namespace ForNet
                         try { Clipboard.SetText(a); lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("已复制：", "Copied: ") + a; }
                         catch (Exception ex) { Warn(L.T("复制失败：", "Copy failed: ") + ex.Message); }
                     }
+                    break;
+                case "rankuse":    // 服务器大厅方式下要用排位（点了排位玩法 / 看积分）：开始登记账号，积分这些写进 lobby.txt（rkv=1）
+                    rankUse = Mode == "server" && !(d.TryGetValue("on", out v) && v == "0");
                     break;
                 case "ranktop":   // 排行榜第几页
                     {
@@ -469,7 +480,7 @@ namespace ForNet
             roomWatch.Clear();
             roomBridge.Clear();
             roomPolicySource.Clear();
-            roomMp.Clear();
+            roomMp.Clear(); roomRank.Clear();
             candTags.Clear();
             var s = session;
             var seen = new HashSet<string>();
@@ -515,8 +526,11 @@ namespace ForNet
                     // 12-22 服务器大厅也交出排位房，标签加 rk=1（装了排位玩法才交）：界面在"全部"里一起列，要加入先换到排位方式。旧面板按 rk=1 跳过
                     bool away = rk && Mode != "ranked";
                     if (!rk && Mode == "ranked" || away && !RankedSupport.Available) continue;
+                    bool rkMp = r.Length > 5 && r[5] == "2";     // 2 = 多人排位房：和普通多人房列在一起，加入时带排位编号
+                    if (rkMp && !RankedSupport.Available) continue;
+                    if (rkMp) roomRank[r[0].Trim().ToUpperInvariant()] = true;
                     if (r.Length > 9 && Blacklist.HidesRoom(r[9])) continue;     // 第 10 列 = 主机标记：拉黑的人开的房不列
-                    var title = rk && r.Length > 6 && r[6].Trim().Length > 0 ? "【" + r[6].Trim() + "】" : "";
+                    var title = (rk || rkMp) && r.Length > 6 && r[6].Trim().Length > 0 ? "【" + r[6].Trim() + "】" : "";
                     // 第 5 列 = 所在服务器（空 = 就是我们连的这台；否则是互通过来的别的服务器）
                     var home = r.Length > 4 ? r[4].Trim() : "";
                     // 第 8 列 = 能观战（服务器开了中转、主机认观战）：满了的房间标 watch，点了以观战者身份经服务器看
@@ -533,7 +547,7 @@ namespace ForNet
                         roomMp["room:" + r[0].Trim().ToUpperInvariant()] = true;
                         roomMp[target] = true;
                     }
-                    candTags[target] = tgStr + (away ? ";rk=1" : "");
+                    candTags[target] = tgStr + (away ? ";rk=1" : rkMp ? ";rk=2" : "");
                     roomFallback[r[0].Trim().ToUpperInvariant()] = r.Length > 10 && r[10].Trim() == "2";     // = 直连失败时走桥接
                     roomFbPid[r[0].Trim().ToUpperInvariant()] = ParseHostPidTag(r.Length > 11 ? r[11] : "");     // 多人房房主编号（hb=，桥接监听口跟着它）
                     // 新版房间满了 = 观众位也满了（观众算在房间人数里），不再标"观战"（以前点了经服务器转发看）
@@ -873,7 +887,7 @@ namespace ForNet
             Consent.ServerAddr = cfg.Server ?? "";     // 0.34：server / ranked 的同意绑定地址
             // w 是 AI 等人房间：排位房要先把账号在服务器登记好（RHELLO / RREG 才会走），所以打开开关、选了排位就按"在用排位"问
             bool rankWant = Mode == "ranked" || (s != null && s.Mode == "ranked") || (w != null && w.Mode == "ranked")
-                         || (cfg.AiRoom && cfg.AiRoomMode == "ranked");
+                         || MpRankOn || RankView || (cfg.AiRoom && cfg.AiRoomMode == "ranked");
             if (Consent.Has("play"))     // 0.34 评审：没同意过任何一项就不向服务器发包（RTOP 探测也不发）；RHELLO 带昵称 / pid，要同意过 ranked
                 Rank.Poll(cfg.Server, cfg.Name, rankWant && Consent.Has("ranked") && !cfg.Safe, s);
             // 排位的等人房间刚才没开成（排位还在探测 / 账号还没登记好）：每 5 秒再看一次，就绪了自动开
@@ -1113,7 +1127,9 @@ namespace ForNet
 #else
             kv("win", "1");
 #endif
-            Rank.WriteLobby(sb, Mode == "ranked");     // rk / rkme / rkrules / rktop / rkt1..
+            kv("rksup", Rank.Support.ToString());     // 这台服务器有没有排位：-1 还不知道 / 0 没有 / 1 有（不在排位方式下也报）
+            if (cfg.RankClassic) kv("rankclassic", "1");
+            Rank.WriteLobby(sb, Mode == "ranked" || MpRankOn, RankView);     // rk / rkme / rkrules / rktop / rkt1..
             // 最近的对手 opN = <已拉黑 0/1>|<连接方式>|<几秒前>|<昵称>；黑名单 blN = <连接方式>|<拉黑时间 unix>|<昵称或标识>；rpt = 举报结果
             kv("opn", recentOpp.Count.ToString());
             for (int i = 0; i < recentOpp.Count; i++)

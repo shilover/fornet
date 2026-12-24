@@ -794,10 +794,10 @@ namespace ForNet
                 var sb = new StringBuilder();
                 var players = mh.MpPlayers();
                 foreach (var p in players) sb.Append(p.Key).Append(':').Append(p.Value.Replace(",", " ").Replace(":", " ")).Append(',');
-                return "\nmp=1\nmpid=" + mh.Mesh.MyPid + "\nmpn=" + (players.Count + 1) + "\nmpmax=" + MpCfg.Max + "\nmpl=" + sb.ToString().TrimEnd(',') + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra
+                return (MpCfg.Rank ? "\nmprank=1" : "") + "\nmp=1\nmpid=" + mh.Mesh.MyPid + "\nmpn=" + (players.Count + 1) + "\nmpmax=" + MpCfg.Max + "\nmpl=" + sb.ToString().TrimEnd(',') + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra
                        + (FromAiWait ? "\naiwait=1" : "");     // 12-08 AI 对战时开的等人房间转正来的：游戏这间房固定按对决
             }
-            if (MpJoin) return "\nmp=1\nmpid=" + mh.MyPid + "\nmpn=" + mh.MpSeen + "\nmpmax=0\nmpl=" + mh.MpRoster + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra + (MpCfg.JoinWatch ? "\nmpwatch=1" : "");
+            if (MpJoin) return (MpCfg.Rank ? "\nmprank=1" : "") + "\nmp=1\nmpid=" + mh.MyPid + "\nmpn=" + mh.MpSeen + "\nmpmax=0\nmpl=" + mh.MpRoster + aiExtra + hostExtra + mesh + mh.Mesh.DuelLines() + refExtra + (MpCfg.JoinWatch ? "\nmpwatch=1" : "");
             return "";
         }
 

@@ -84,6 +84,7 @@ namespace ForNet
         public int AiLevel = 1;     // 本地 AI 难度：0 简单 / 1 普通 / 2 困难（LocalAi.Levels）
         public IAiLoad AiLoad = LocalAiSupport.NewLoad();   // AI 装备（键名由游戏适配定；不合法的值不认，用默认）
         public bool AiRoom;                 // AI 对战时同时开房等真人（开关）
+        public bool RankClassic;            // netcfg 手写 rankclassic=1：排位用以前那种单独的连接方式（两人房）；默认是服务器大厅里的多人排位房，旧配置的 mode=ranked 当 server
         public string AiRoomMode = "lan";   // 等人的房间用哪种连接方式（不能是 ai）
         public bool Bridge = true;      // 列不列桥接平台两种方式（默认列；netcfg.txt 写桥接平台=0 才藏，见 Modes.ShowBridge）
         public string Secret = "";     // v0.22.0 联机密码（明文存这里：只是两个人对局用的共享口令）；空 = 不签名
@@ -113,7 +114,8 @@ namespace ForNet
             string set;
             if (!Bridge && !d.TryGetValue("bridgeset", out set) && !d.TryGetValue("steamset", out set)) Bridge = true;
             Modes.ShowBridge = Bridge;
-            if (d.TryGetValue("mode", out v)) { Mode = Modes.Valid(v); if (Mode == "bridge") Mode = "server"; }     // 0.34 评审：桥接平台方式只在从"最近"页连好友时临时用，启动时落到服务器大厅
+            RankClassic = d.TryGetValue("rankclassic", out v) && v == "1";
+            if (d.TryGetValue("mode", out v)) { if (v == "ranked" && !RankClassic) v = "server"; Mode = Modes.Valid(v); if (Mode == "bridge") Mode = "server"; }     // 0.34 评审：桥接平台方式只在从"最近"页连好友时临时用，启动时落到服务器大厅
             if (d.TryGetValue("name", out v) && v.Length > 0) Name = v;
             if (d.TryGetValue("port", out v) && int.TryParse(v, out n) && n > 0 && n < 65536) Port = n;
             if (Port == Session.DiscoveryPort) Port++;     // 以前能填成房间发现那个端口：开的房别人连不上，自动挪一个
@@ -142,7 +144,7 @@ namespace ForNet
             if (d.TryGetValue("ailevel", out v) && int.TryParse(v, out lv) && lv >= 0 && lv < Math.Max(3, LocalAiSupport.LevelCount)) AiLevel = lv;     // 游戏的本地 AI 可以有 3 档以上（以前只认 0–2，第 4 档重启后变回第 1 档）
             foreach (var kv in d) AiLoad.LoadCfg(kv.Key, kv.Value);     // F5：AI 装备的键归游戏适配（LocalAiApi.cs）
             if (d.TryGetValue("airoom", out v)) AiRoom = v == "1";
-            if (d.TryGetValue("airoommode", out v)) AiRoomMode = Modes.ValidRoom(v);
+            if (d.TryGetValue("airoommode", out v)) AiRoomMode = Modes.ValidRoom(v == "ranked" && !RankClassic ? "server" : v);
             if (d.TryGetValue("server", out v)) Server = v.Trim();
             if (d.TryGetValue("secret", out v)) Secret = v.Trim();
             foreach (var m in Modes.Known)
@@ -204,6 +206,7 @@ namespace ForNet
               .Append("secret=").Append(Secret.Replace("\n", " ")).Append('\n')
               .Append("ailevel=").Append(AiLevel).Append('\n');
             if (!NetBind.V6) sb.Append("ipv6=0\n");     // 只在关的时候写（默认开，不多一行）
+            if (RankClassic) sb.Append("rankclassic=1\n");
             if (!BridgeUp) sb.Append("bridgeup=0\n");
             if (BridgeUpMs != 150) sb.Append("bridgeupms=").Append(BridgeUpMs).Append('\n');
             AiLoad.SaveCfg(sb);     // F5：AI 装备的行由游戏适配写（顺序和以前一样）

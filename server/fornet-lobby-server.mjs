@@ -121,6 +121,7 @@ const BANS_FILE = arg('--bans', env('BANS') || '');
 const UPSTREAMS =process.argv.flatMap((a, i) => (a === '--upstream' && process.argv[i + 1] ? [process.argv[i + 1]] : []));
 
 const ROOM_TTL = 10_000;          // 主机 10 秒没心跳就删房间
+const MP_REHOST_TTL = 30_000;    // 多人房里还有别人时多留一会：房主断线后成员最久要 15 秒左右才接任（没心跳 6 秒后就不列了）
 const SESSION_TTL = 30_000;       // 会话 30 秒没包就删
 const MAX_ROOMS = 1000;
 const MAX_LIST = 40;
@@ -978,7 +979,7 @@ function onControl(f, from, text) {
             const room = id ? rooms.get(id) : null;
             if (!room) return;
             // 房里还有成员才等 REHOST；房主一个人开的房直接删（不然列表里留 10 秒、点进去连的是走了的人）
-            const hasMembers = [...sessions.values()].some((x) => x.room === id);
+            const hasMembers = room.mpCur > 1 || [...sessions.values()].some((x) => x.room === id);
             if (!room.hosted && room.mpMax > 0 && hasMembers) {
                 room.hostDeadAt = Date.now();
                 room.seen = 0;     // 标记旧房主已注销：REHOST 立即可接管，期间靠 hostDeadAt 在 TTL 内保活
@@ -1008,7 +1009,7 @@ function onControl(f, from, text) {
                     break;
                 }
             }
-            if (!matchSid) { send(`${WS}|ERR|${id}|auth`, from); return; }
+            if (!matchSid && !room.sids?.has(oldSid)) { send(`${WS}|ERR|${id}|auth`, from); return; }
 
             if (room.key) byKey.delete(room.key);
             room.key = newKey;
@@ -1018,7 +1019,7 @@ function onControl(f, from, text) {
             delete room.hostDeadAt;
             room.seen = now;
 
-            sessions.delete(matchSid);
+            if (matchSid) sessions.delete(matchSid);
 
             for (const s of sessions.values()) {
                 if (s.room === id && s.b !== from) s.a = from;
@@ -1142,6 +1143,10 @@ function onControl(f, from, text) {
                 s = { sid: newId(10), room: id, a: room.host, b: from, relay: false, seen: now, rate: {} };
                 room.hadPeer = true;
                 sessions.set(s.sid, s);
+                if (room.mpMax > 0) {      // 成员直连后就不再给服务器发包，会话 30 秒就删：另记一份发过的会话号，换房主时还认得出是这间房的人
+                    (room.sids ??= new Set()).add(s.sid);
+                    if (room.sids.size > 64) room.sids.delete(room.sids.values().next().value);
+                }
                 log(`[join] ${ip16(from)} → 房间 ${id}（主机 ${ip16(room.host)}），会话 ${s.sid}`);
             }
             s.bLocal = clean(f[3], 32);
@@ -1596,7 +1601,7 @@ function onMessage(buf, rinfo, rs) {
 
 setInterval(() => {
     const now = Date.now();
-    for (const r of rooms.values()) if (!r.hosted && now - Math.max(r.seen, r.hostDeadAt || 0) > ROOM_TTL) dropRoom(r.id, '心跳超时');
+    for (const r of rooms.values()) if (!r.hosted && now - Math.max(r.seen, r.hostDeadAt || 0) > (r.mpMax > 0 && r.mpCur > 1 ? MP_REHOST_TTL : ROOM_TTL)) dropRoom(r.id, '心跳超时');
     for (const s of sessions.values()) {
         if (now - s.seen > SESSION_TTL) {
             sessions.delete(s.sid);
