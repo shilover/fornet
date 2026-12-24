@@ -336,7 +336,20 @@ function K.input()
     K.hookSeen = K.hookN
     -- 左键钩子是全局的：切到别的窗口点一下它也会响，坐标又照样读得到。鼠标真在这个窗口上（按钮悬停着）才算
     if hook then local okH, hov = pcall(function() return S.btn:IsHovered() end); if okH and hov == false then hook = false end end
+    -- 手柄（K.pad，宿主开）：引擎的界面框架会吃掉手柄 A、换成一次鼠标左键（点在它自己摆的指针那里）。真鼠标左键一定有钩子计数，
+    -- 没有钩子的按下 = 手柄 A：不当点击，记成 K.padA（按着期间为 true）给宿主读。钩子可能晚一拍到，所以等一拍再认；一拍内就松开的也认
+    K.padA = false
+    if K.pad then
+        if down and not K.down and not hook and not (K.hookAt and t - K.hookAt < 0.2) then K.synth = t; K.synthN = 0 end
+        if hook then K.synth = nil end
+        if K.synth then
+            K.synthN = K.synthN + 1
+            if K.synthN > 1 or not down then K.padA = true end
+            if not down then K.synth, K.padUp = nil, true end      -- padUp：焦点跑到按钮上了，宿主要还给游戏窗口
+        end
+    else K.synth = nil end
     if hook and not (K.edgeAt and t - K.edgeAt < 0.2) then K.press, K.hookAt = true, t
+    elseif K.pad then      -- 上面已经认过了
     elseif down and not K.down and not (K.hookAt and t - K.hookAt < 0.2) then K.press, K.edgeAt = true, t end
     K.down, K.held = down, down
     pcall(function()
@@ -390,7 +403,10 @@ function K.navStep()
     if #N.q > 0 then N.mouse = false end
     if K.mx then
         if t - (N.at or 0) < 0.3 or not N.mx then N.mx, N.my = K.mx, K.my
-        elseif math.abs(K.mx - N.mx) > 6 or math.abs(K.my - N.my) > 6 then N.mouse = true end
+        elseif math.abs(K.mx - N.mx) > 6 or math.abs(K.my - N.my) > 6 then
+            -- 指针也可能是界面框架替手柄挪的：宿主说现在用的还是手柄（isPad 返回 true）就不算鼠标
+            if not N.mouse and (K.synth or K.padA or N.isPad and N.isPad()) then N.mx, N.my = K.mx, K.my else N.mouse = true end
+        end
     end
     if N.mouse then N.cur = nil; if K.press then N.clicked = true end; return end
     local ev = table.remove(N.q, 1)

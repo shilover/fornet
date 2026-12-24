@@ -483,6 +483,7 @@ local function inputMode(ui)
     if P and not (pad and ok) then P.release() end
 end
 U.inputMode = inputMode
+function U.focusGame() pcall(function() StaticFindObject(WBL):SetFocusToGameViewport() end) end
 
 -- 硬直关输入：面板 / 输入框开着时不另外关；开回时按面板的状态来（先把 locked 放下再调 inputMode）
 STG.uiBusy = function() return (NETUI.open and GUI.on) or NETUI.edit ~= nil end
