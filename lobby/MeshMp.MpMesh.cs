@@ -1253,7 +1253,7 @@ namespace ForNet
                     else
                     {
                         Log(L.T("多人网状：房主离开（", "Mesh: host left (") + why + L.T("），剩下的都是观战的，房间关了", "), only spectators remain, room closed"));
-                        RefusedMsg = L.T("房主离开了，房里只剩观战的人，房间关了", "The host left and only spectators remained, so the room was closed");
+                        RefusedMsg = L.T("房主已离开，仅剩观战者，房间关闭", "The host left and only spectators remained, so the room was closed");
                         RefusedWhy = "hostgone";
                         return;
                     }

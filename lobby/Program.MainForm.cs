@@ -202,7 +202,7 @@ namespace ForNet
             roomList.DoubleClick += delegate
             {
                 int i = roomList.SelectedIndex;
-                if (i >= 0 && i < cands.Count && cands[i][0] == "nohost") Warn(L.T("对方还没开房", "They are not hosting yet"));
+                if (i >= 0 && i < cands.Count && cands[i][0] == "nohost") Warn(L.T("对方尚未创建房间", "They are not hosting yet"));
                 else if (i >= 0 && i < cands.Count && (cands[i][0] == "watch" || cands[i][0] == "watchf")) Spectate(cands[i][2]);
                 else if (i >= 0 && i < cands.Count) { ipBox.Text = cands[i][2]; Join(cands[i][2]); }
             };
@@ -334,7 +334,7 @@ namespace ForNet
             foreach (var k in keys)
                 if (!Consent.Has(k))
                 {
-                    Warn(L.T("这一步要先同意（面板会问）：", "This needs your consent first (the panel asks): ") + k);
+                    Warn(L.T("此操作需先同意条款：", "This needs your consent first (the panel asks): ") + k);
                     try { NetLog.W("同意兜底：拒绝 " + cmd + "（缺 consent_" + k + "）"); } catch (Exception) { }
                     return false;
                 }
@@ -345,7 +345,7 @@ namespace ForNet
         bool MpJoinConsent()
         {
             if (Consent.All || Consent.Has("mp")) return true;
-            Warn(L.T("这一步要先同意（面板会问）：", "This needs your consent first (the panel asks): ") + "mp");
+            Warn(L.T("此操作需先同意条款：", "This needs your consent first (the panel asks): ") + "mp");
             try { NetLog.W("同意兜底：拒绝 join 多人房（缺 consent_mp）"); } catch (Exception) { }
             return false;
         }
@@ -366,9 +366,9 @@ namespace ForNet
         void SetMode(string m)
         {
             m = Modes.Valid(m);
-            if (m == "ranked" && Rank.Support == 0) { Warn(L.T("这台大厅服务器没开" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")); ApplyLang(); return; }
+            if (m == "ranked" && Rank.Support == 0) { Warn(L.T("此大厅服务器未开启" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")); ApplyLang(); return; }
             // 0.34：排位默认直连，不再要求桥接平台（作废；"对局走 " + Bridge.Svc是房间设置）     //
-            if (session != null && m != Mode) { Warn(L.T("联机中不能换连接方式，先断开", "Disconnect before changing the connection")); ApplyLang(); return; }
+            if (session != null && m != Mode) { Warn(L.T("联机中无法切换连接方式，请先断开", "Disconnect before changing the connection")); ApplyLang(); return; }
             cfg.Mode = m;
             cfg.Save();
             lastErr = "";
@@ -383,7 +383,7 @@ namespace ForNet
         bool AutoBridge(string text)
         {
             if (!text.StartsWith("bridge:") || Mode == "bridge" || Mode == "ai") return true;
-            if (session != null) { Warn(L.T("联机中不能换连接方式，先断开", "Disconnect before changing the connection")); return false; }
+            if (session != null) { Warn(L.T("联机中无法切换连接方式，请先断开", "Disconnect before changing the connection")); return false; }
             var from = Mode;
             SetMode("bridge");
             if (Mode != "bridge") return false;
@@ -405,15 +405,15 @@ namespace ForNet
             else if (SpecCfg.NoQueue && roomWatch.TryGetValue(text, out canWatch))
             {
                 if (canWatch && Mode != "ranked") { Spectate(text); return; }
-                Warn(L.T("你开着「只观战」，这个房间不能观战，没有加入（想上场打请把「观战时」切回排队）",
+                Warn(L.T("此房间不支持观战，未能加入（如需参战，请将进入方式改为「参战」）",
                          "Watch-only is on and this room can't be watched, so you didn't join (switch \"When watching\" back to queue to play)"));
                 return;
             }
             if (text.Length == 0)
             {
-                Warn(Mode == "bridge" ? L.T("先选一个开房的好友，或填主机的桥接 ID", "Pick a friend who is hosting, or enter the host's bridge ID")
-                     : Modes.IsServer(Mode) ? L.T("先选一个房间，或填房间号", "Pick a room, or enter the room code")
-                     : L.T("先填主机 IP", "Enter the host IP first"));
+                Warn(Mode == "bridge" ? L.T("请选择已创建房间的好友，或填写房主的桥接 ID", "Pick a friend who is hosting, or enter the host's bridge ID")
+                     : Modes.IsServer(Mode) ? L.T("请选择房间，或填写房间号", "Pick a room, or enter the room code")
+                     : L.T("请填写房主 IP", "Enter the host IP first"));
                 return;
             }
             // 服务器大厅里填的是 IP / 域名（带 . 或 :）= 输入 IP 直连（原来的广域网）
@@ -422,7 +422,7 @@ namespace ForNet
                 // 排位要经服务器（服务器靠会话认两边是谁），不能 IP 直连
                 if (Mode == "ranked") { Warn(L.T(GameInfo.RankedZh + "只能从房间列表 / 房间号加入，不能 IP 直连", "Ranked rooms are joined from the list or by room code, not by IP")); return; }
                 var dep = Addr.ParseDirect(text, cfg.Port);     // IPv4 / IPv6 都认
-                if (dep == null) { Warn(L.T("认不出这个地址：", "Can't resolve this address: ") + text); return; }
+                if (dep == null) { Warn(L.T("地址无法识别：", "Can't resolve this address: ") + text); return; }
                 if (StartSession("client", dep, 0) && remember) cfg.Remember(Mode, Addr.Fmt(dep));
                 return;
             }
@@ -434,7 +434,7 @@ namespace ForNet
                 int at = room.IndexOf('@');
                 var code = at >= 0 ? room.Substring(0, at) : room;
                 if (code.Length < 4 || code.Length > 16 || code.IndexOfAny(new[] { ' ', '|', ':', '.' }) >= 0
-                    || (at >= 0 && LobbyServer.Resolve(room.Substring(at + 1)) == null)) { Warn(L.T("这不是房间号：", "Not a room code: ") + text); return; }
+                    || (at >= 0 && LobbyServer.Resolve(room.Substring(at + 1)) == null)) { Warn(L.T("房间号无效：", "Not a room code: ") + text); return; }
                 if (roomMp.ContainsKey(text) || roomMp.ContainsKey(code.Trim().ToUpperInvariant()) || roomMp.ContainsKey("room:" + code.Trim().ToUpperInvariant()))
                 { if (!MpJoinConsent()) return; nextMpJoin = true; }
                 StartSession("client", null, 0, room);
@@ -443,7 +443,7 @@ namespace ForNet
             if (Mode == "bridge")
             {
                 ulong id = Addr.BridgeId(text);
-                if (id == 0) { Warn(L.T("这不是有效的桥接 ID：", "Not a valid bridge ID: ") + text); return; }
+                if (id == 0) { Warn(L.T("桥接 ID 无效：", "Not a valid bridge ID: ") + text); return; }
                 if (roomMp.ContainsKey(text) || roomMp.ContainsKey("bridge:" + id) || roomMp.ContainsKey(id.ToString()))
                 { if (!MpJoinConsent()) return; nextMpJoin = true; }
                 StartSession("client", null, id);     // 0.34 评审：不记 recent_steam=（明文平台账号 ID落盘）
@@ -451,7 +451,7 @@ namespace ForNet
             }
             if (roomMp.ContainsKey(text)) { if (!MpJoinConsent()) return; nextMpJoin = true; }
             var ep = Addr.ParseDirect(text, Session.GamePort);
-            if (ep == null) { Warn(L.T("认不出这个地址：", "Can't resolve this address: ") + text); return; }
+            if (ep == null) { Warn(L.T("地址无法识别：", "Can't resolve this address: ") + text); return; }
             if (StartSession("client", ep, 0) && remember) cfg.Remember(Mode, ep.Port == Session.GamePort ? ep.Address.ToString() : ep.ToString());
         }
 
@@ -469,7 +469,7 @@ namespace ForNet
         void Spectate(string text)
         {
             text = (text ?? "").Trim();
-            if (Mode == "ranked" || Mode == "ai") { Warn(L.T("这种连接方式不能观战", "Spectating is not available in this mode")); return; }
+            if (Mode == "ranked" || Mode == "ai") { Warn(L.T("当前连接方式不支持观战", "Spectating is not available in this mode")); return; }
             if (!EnsureRoomPolicy(text)) return;
             // 新版房间（多人 / 对决，全互连）：观战 = 加入房间 + 只看不上场；状态包由选手 / 转发机直接发来，不经大厅服务器转发（旧的 WatchLink 只留给旧版 1v1）
             if (IsMpTarget(text)) { nextMpWatch = true; Join(text.StartsWith("watch:") ? "room:" + text.Substring(6) : text); return; }
@@ -478,7 +478,7 @@ namespace ForNet
             {
                 // 平台好友（桥接平台:<平台账号 ID>）：连主机当观战者
                 ulong owner = Addr.BridgeId(text);
-                if (owner == 0) { Warn(L.T("找不到主机：", "Can't find the host: ") + text); return; }
+                if (owner == 0) { Warn(L.T("未找到房主：", "Can't find the host: ") + text); return; }
                 StartSession("spec", null, owner);
                 return;
             }
@@ -486,12 +486,12 @@ namespace ForNet
             if (Modes.IsServer(Mode) && (text.StartsWith("watch:") || text.StartsWith("room:") || (text.IndexOf('.') < 0 && text.IndexOf(':') < 0)))
             {
                 var room = text.StartsWith("watch:") ? text.Substring(6) : text.StartsWith("room:") ? text.Substring(5) : text;
-                if (room.Length < 4) { Warn(L.T("这不是房间号：", "Not a room code: ") + text); return; }
+                if (room.Length < 4) { Warn(L.T("房间号无效：", "Not a room code: ") + text); return; }
                 StartSession("spec", null, 0, room);
                 return;
             }
             var ep = Addr.ParseDirect(text, Modes.IsServer(Mode) ? cfg.Port : Session.GamePort);
-            if (ep == null) { Warn(L.T("认不出这个地址：", "Can't resolve this address: ") + text); return; }
+            if (ep == null) { Warn(L.T("地址无法识别：", "Can't resolve this address: ") + text); return; }
             StartSession("spec", ep, 0);
         }
 
@@ -537,7 +537,7 @@ namespace ForNet
             }
             if (at < 0 && row.Length > 4 && row[4].Trim().Length > 0)
             {
-                Warn(L.T("这是互通房间，请用完整房间号加入：", "Linked room: join using the full room code: ") + code + "@" + row[4].Trim());
+                Warn(L.T("此为互通房间，请使用完整房间号加入：", "Linked room: join using the full room code: ") + code + "@" + row[4].Trim());
                 return false;
             }
             roomPolicySource[code] = source;
@@ -600,8 +600,8 @@ namespace ForNet
                 // 0.34 评审：从"最近"页 / 手输房间号进桥接平台房时 Lua 不知道它是桥接平台房、没问过 steam_match——这里兜底：自己没开"对局走 " + Bridge.Svc就不进
                 if ((bridgeRoom || mpAlwaysBridge) && role == "client" && (!bridgeUsable || !(Consent.All || Consent.Has("bridge_match"))))     // 看能不能、同意没，不看自己的设置
                 {
-                    Warn(!bridgeUsable ? L.T("这间房只能走桥接，你这边没有可用的桥接，请换一间房", "This room is bridge-only and no bridge is available on your side; pick another room")
-                                       : L.T("这间房主机设成一直桥接：先同意桥接（面板会问）", "The host set this room to always use the bridge: agree to the bridge first (the panel asks)"));
+                    Warn(!bridgeUsable ? L.T("此房间仅支持桥接，本机没有可用的桥接，请选择其他房间", "This room is bridge-only and no bridge is available on your side; pick another room")
+                                       : L.T("此房间始终经桥接对局，请先同意桥接条款", "The host set this room to always use the bridge: agree to the bridge first (the panel asks)"));
                     return false;
                 }
                 if (bridgeRoom)
@@ -612,8 +612,8 @@ namespace ForNet
                     var srv = LobbyServer.Resolve(cfg.Server);
                     if (srv == null)
                     {
-                        Warn(cfg.Server.Length == 0 ? L.T("先在设置里填大厅服务器地址", "Set the lobby server first")
-                                                    : L.T("认不出大厅服务器地址：", "Can't resolve the lobby server: ") + cfg.Server);
+                        Warn(cfg.Server.Length == 0 ? L.T("请先在设置中填写大厅服务器地址", "Set the lobby server first")
+                                                    : L.T("大厅服务器地址无法识别：", "Can't resolve the lobby server: ") + cfg.Server);
                         return false;
                     }
                     if (!Bridge.Init()) { Warn(L.T("对局走桥接：", "Play over bridge: ") + Bridge.Error); return false; }
@@ -635,7 +635,7 @@ namespace ForNet
                     int at = room.IndexOf('@');
                     var srv = LobbyServer.Resolve(at >= 0 ? room.Substring(at + 1) : cfg.Server);
                     if (at >= 0) room = room.Substring(0, at);
-                    if (srv == null) { Warn(L.T("认不出大厅服务器地址：", "Can't resolve the lobby server: ") + cfg.Server); return false; }
+                    if (srv == null) { Warn(L.T("大厅服务器地址无法识别：", "Can't resolve the lobby server: ") + cfg.Server); return false; }
                     t = new WatchLink(srv, room, Path.Combine(dir, "state_remote.txt")) { Down = nextDown };
                     nextDown = false;
                 }
@@ -647,8 +647,8 @@ namespace ForNet
                     if (at >= 0) room = room.Substring(0, at);
                     if (srv == null)
                     {
-                        Warn(cfg.Server.Length == 0 ? L.T("先在设置里填大厅服务器地址（可自己架设）", "Set or host a lobby server first")
-                                                    : L.T("认不出大厅服务器地址：", "Can't resolve the lobby server: ") + cfg.Server);
+                        Warn(cfg.Server.Length == 0 ? L.T("请先在设置中填写大厅服务器地址（可自行架设）", "Set or host a lobby server first")
+                                                    : L.T("大厅服务器地址无法识别：", "Can't resolve the lobby server: ") + cfg.Server);
                         return false;
                     }
                     // 客机端口随机：打洞靠服务器告诉对方地址。主机监听设置里的端口（默认 27015）：朋友可以"输入 IP 直连"，
@@ -675,7 +675,7 @@ namespace ForNet
                         if (mpAlwaysBridge && sl.FallbackMyId == 0)
                         {
                             sl.Close();
-                            Warn(L.T("一直桥接房间：桥接未就绪或未同意桥接，没有连接", "Always-bridge room: the bridge is not ready or consent is missing; not connected"));
+                            Warn(L.T("此房间始终经桥接对局：桥接未就绪或尚未同意条款，未连接", "Always-bridge room: the bridge is not ready or consent is missing; not connected"));
                             return false;
                         }
                         if (want) NetLog.W("" + (role == "host" ? "主机" : "客机") + (mpAlwaysBridge ? "：新版房一直桥接 " : "：直连失败时走桥接 ") + (sl.FallbackMyId != 0 ? "准备好了" : "用不了（" + (!bridgeUsable ? "没有桥接扩展包" : !agreed ? "没同意桥接" : "桥没就绪") + "），只走直连"));
@@ -711,8 +711,8 @@ namespace ForNet
                 session = null;
                 WriteNone();
                 if (!Modes.IsBridge(Mode) && Mode != "ai") NetLog.W("开会话失败（" + role + "，" + Mode + "）：开不了端口 " + ex.Message);
-                Warn(L.T("开不了端口：", "Can't open the port: ") + ex.Message
-                     + L.T("（是不是还开着另一个游戏 / 联机程序 / 幽灵测试？）", " (Is another game, online helper or the ghost test still running?)"));
+                Warn(L.T("端口开启失败：", "Can't open the port: ") + ex.Message
+                     + L.T("（可能被另一个游戏或联机程序占用）", " (Is another game, online helper or the ghost test still running?)"));
                 return false;
             }
             catch (Exception ex)
@@ -731,7 +731,7 @@ namespace ForNet
         // backFrom： 真人离开后重开 AI 时，离开的人的昵称（AI 的包带上，模组提示"XXX 已离开房间，AI 对战已重新开始"）
         bool StartAi(string backFrom = null)
         {
-            if (!LocalAiSupport.Has) throw new Exception(L.T("这个版本没有本地 AI（由游戏适配提供）", "This build has no local AI (it comes with the game adapter)"));
+            if (!LocalAiSupport.Has) throw new Exception(L.T("当前版本不含本地 AI", "This build has no local AI (it comes with the game adapter)"));
             var aiDir = Path.Combine(dir, "ai");
             Directory.CreateDirectory(aiDir);
             GamePipe.StartVirtual(aiDir);       // AI 和它的 Session 在同一个进程里：内存交接，不写 net\ai\ 的文件（要在建 Session 之前）
@@ -762,7 +762,7 @@ namespace ForNet
             };
             ai.Start();
             lastLog = DateTime.Now.ToString("HH:mm:ss ") + (backFrom != null ? backFrom + L.T(" 已离开房间，AI 对战已重新开始", " left the room; AI battle restarted")
-                      : L.T("AI 对手已就位：两边都按 F1 准备后开打（AI 一直是准备好的）", "AI opponent ready: press F1 to fight (the AI is always ready)"));
+                      : L.T("AI 对手已就位：按 F1 准备后开战", "AI opponent ready: press F1 to fight (the AI is always ready)"));
             if (cfg.AiRoom && waitSes == null) StartWait();     // 真人离开时房间已经退回等人（CheckBack），不重开
             else if (waitSes != null && !waitSes.FromAiWait) session.SpecRelay = waitSes;     // 退回等人的房间：AI 对打的包照样转给那边的观战者（以前只在 StartWait 里接；新版等人房间不转，12-08 放弃观战）
             Tick();
@@ -793,8 +793,8 @@ namespace ForNet
             {
                 var srv = LobbyServer.Resolve(cfg.Server);
                 if (srv == null)
-                    throw new InvalidOperationException(cfg.Server.Length == 0 ? L.T("先在设置里填大厅服务器地址（可自己架设）", "Set or host a lobby server first")
-                                                                            : L.T("认不出大厅服务器地址：", "Can't resolve the lobby server: ") + cfg.Server);
+                    throw new InvalidOperationException(cfg.Server.Length == 0 ? L.T("请先在设置中填写大厅服务器地址（可自行架设）", "Set or host a lobby server first")
+                                                                            : L.T("大厅服务器地址无法识别：", "Can't resolve the lobby server: ") + cfg.Server);
                 // 一直桥接：和 StartSession 同一套判断；桥接不可用 / 没同意就退回直连，不耽误开房
                 bool always = cfg.BridgeRoom && bridgeUsable && bridgeAgreed && !Program.RankUdp;
                 if (cfg.BridgeRoom && !always)
@@ -861,7 +861,7 @@ namespace ForNet
             if (!AiRunning) return;
             var m = cfg.AiRoomMode;
             if (cfg.Safe) { Warn(SafeMsg()); return; }     // 0.34 评审：等人房间也受安全模式管
-            if (!Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("开房等真人要先同意（面板会问）", "Hosting a room needs your consent first (the panel asks)")); return; }
+            if (!Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("同时开放房间需先同意条款", "Hosting a room needs your consent first (the panel asks)")); return; }
             // 排位的等人房间：这个模式要"确实激活"才开——排位扩展包装上并启用、这台大厅服务器开了 --ranked、
             // 本机排位账号已经在服务器登记过。还没就绪时只把开关记下来（waitRankPending），Tick 里每几秒再看一次，就绪了自动开
             waitRankPending = false;
@@ -872,7 +872,7 @@ namespace ForNet
                 {
                     waitRankPending = true;
                     waitRankAt = DateTime.UtcNow.AddSeconds(RankWaitEvery);
-                    Warn(L.T("排位房间还开不了（AI 对战照常）：", "Can't open the ranked room yet (the AI battle goes on): ") + why);
+                    Warn(L.T("排位房间暂时无法创建（AI 对战不受影响）：", "Can't open the ranked room yet (the AI battle goes on): ") + why);
                     return;
                 }
             }
@@ -912,8 +912,8 @@ namespace ForNet
             catch (Exception ex)
             {
                 waitSes = null;
-                Warn(L.T("开不了等人的房间（AI 对战照常）：", "Can't open the room (the AI battle goes on): ") + ex.Message
-                     + (ex is SocketException ? L.T("（端口被占用？）", " (port in use?)") : ""));
+                Warn(L.T("房间创建失败（AI 对战不受影响）：", "Can't open the room (the AI battle goes on): ") + ex.Message
+                     + (ex is SocketException ? L.T("（端口可能被占用）", " (port in use?)") : ""));
             }
         }
 
@@ -923,12 +923,12 @@ namespace ForNet
         // 排位房现在能不能开 / 进（"" = 可以）：插件在、同意过、这台服务器开了排位、账号登记好
         string RankWhy()
         {
-            if (!RankedSupport.Available) return L.T("排位扩展包没装 / 没启用（重启游戏生效）", "the ranked extension is not installed / enabled (restart the game)");
-            if (!Consent.Has("ranked")) return L.T("还没同意排位（面板会问）", "you haven't agreed to ranked yet (the panel asks)");
+            if (!RankedSupport.Available) return L.T("排位扩展包未安装或未启用（启用后重启游戏生效）", "the ranked extension is not installed / enabled (restart the game)");
+            if (!Consent.Has("ranked")) return L.T("尚未同意排位条款", "you haven't agreed to ranked yet (the panel asks)");
             int sup = Rank.Support;
-            if (sup == 0) return L.T("这台大厅服务器没开" + GameInfo.RankedZh + "（服务器要带 --ranked）", "this lobby server has no ranked mode (start it with --ranked)");
-            if (sup != 1) return L.T("正在问大厅服务器开没开排位，稍等", "still asking the lobby server whether it has ranked mode");
-            if (string.IsNullOrEmpty(Rank.Pid) || Rank.Me.Length == 0) return L.T("排位账号还没和服务器登记好，稍等", "your ranked account isn't registered with the server yet");
+            if (sup == 0) return L.T("此大厅服务器未开启" + GameInfo.RankedZh + "（服务器需以 --ranked 启动）", "this lobby server has no ranked mode (start it with --ranked)");
+            if (sup != 1) return L.T("正在查询大厅服务器的排位状态，请稍候", "still asking the lobby server whether it has ranked mode");
+            if (string.IsNullOrEmpty(Rank.Pid) || Rank.Me.Length == 0) return L.T("排位账号登记中，请稍候", "your ranked account isn't registered with the server yet");
             return "";
         }
         // 现在开着 / 进着的是不是多人排位房
@@ -1080,7 +1080,7 @@ namespace ForNet
 
         void SetAiRoomMode(string m)
         {
-            if (Modes.Valid(m) == "ai") { Warn(L.T("开房方式不能是本地 AI", "The room can't use Local AI")); return; }
+            if (Modes.Valid(m) == "ai") { Warn(L.T("房间连接方式不可为本地 AI", "The room can't use Local AI")); return; }
             m = Modes.ValidRoom(m);
             if (Modes.IsBridge(m) && !Bridge.Init()) lastErr = Bridge.Error;
             bool changed = m != cfg.AiRoomMode;

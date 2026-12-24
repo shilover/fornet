@@ -15,7 +15,7 @@ namespace ForNet
         public const double TryWindow = 2.5;     // 每次直连等多少秒
         const double LostAfter = 6.0;            // 连上后多久没收到对方的包算断了（客机重新走一遍加入，主机重新等人）
         // 客机直连 3 次不通、中转也一个包没收到：多半有一方在校园网 / 公司网（严格 NAT、对海外服务器的高频 UDP 限流），只能主动连出去
-        public static string BlockedHint { get { return L.T("连不上：如果有一方在校园网 / 公司网，请让对方建房、你来加入",
+        public static string BlockedHint { get { return L.T("连接失败：若一方处于校园网或公司网，请由另一方创建房间",
                                                             "Can't connect: if either of you is on a campus / office network, let the other player host and you join"); } }
 
         readonly UdpClient udp;
@@ -1164,11 +1164,11 @@ namespace ForNet
                     {
                         bool byHost = why == "hostnorelay";
                         if (!noRelay) log(byHost ? L.T("主机关了中转，接着试直连", "The host does not allow relay; retrying direct")
-                                                 : L.T("大厅服务器没开中转，接着试直连", "The lobby server has no relay; retrying direct"));
+                                                 : L.T("大厅服务器未开启中转，继续尝试直连", "The lobby server has no relay; retrying direct"));
                         noRelay = true;
                         noRelayWhy = why;
-                        error = byHost ? L.T("直连不通，主机关了中转：主机转发端口或用 Tailscale", "Direct failed, the host does not allow relay")
-                                       : L.T("直连不通，服务器没开中转：主机转发端口或用 Tailscale", "Direct failed, server has no relay");
+                        error = byHost ? L.T("直连失败，房主已关闭中转：请房主转发端口或使用 Tailscale", "Direct failed, the host does not allow relay")
+                                       : L.T("直连失败，服务器未开启中转：请房主转发端口或使用 Tailscale", "Direct failed, server has no relay");
                         if (!host && relay && !relayOk)   // 中转等不来：回去重新加入、再打几轮洞（等中转时直连包是不收的）
                         {
                             NetLog.W("中转用不了（" + why + "），重新加入再试直连");
@@ -1194,16 +1194,16 @@ namespace ForNet
                     }
                     error = why == "pidpolicy" ? L.T("等待房主更新编号策略，请稍后重试", "Waiting for the host's new player ID policy; retry shortly")
                           : why == "pidexhausted" ? L.T("本轮房间编号已耗尽，请重建房间", "Room player IDs exhausted; recreate the room")
-                          : why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
+                          : why == "nofound" ? L.T("大厅中不存在此房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
                           : why == "full" ? L.T("房间已满", "The room is full")
-                          : why == "inmatch" ? L.T("对局进行中，这局打完再进", "Match in progress, join after it ends")
+                          : why == "inmatch" ? L.T("对局进行中，请于本局结束后加入", "Match in progress, join after it ends")
                           // 排位房间
-                          : why == "noranked" ? L.T("这台大厅服务器没开" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")
+                          : why == "noranked" ? L.T("此大厅服务器未开启" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")
                           : why == "rankold" ? string.Format(L.T("为保护平衡性，这台服务器的{0}最少要 v{1}（你现在是 v{2}）", "For balance, ranked on this server needs v{1} or newer (you have v{2})"), GameInfo.RankedZh, f.Length > 4 ? f[4] : "?", Proto.App)
-                          : why == "unknown" || why == "rankunknown" ? L.T("排位账号还没登记上，稍等几秒", "Ranked account not registered yet, wait a few seconds")
+                          : why == "unknown" || why == "rankunknown" ? L.T("排位账号登记中，请稍候", "Ranked account not registered yet, wait a few seconds")
                           : why == "ranked" ? (isMpJoin ? L.T("这是" + GameInfo.RankedLongZh + "房间：先同意排位条款、等账号登记好再进", "This is a ranked room: accept the ranked terms and wait for your account to register first")
                                                : L.T("这是" + GameInfo.RankedLongZh + "房间：用\"" + GameInfo.RankedZh + "\"方式加入", "This is a ranked room: join it from Ranked"))
-                          : why == "banned" ? L.T("你被这台大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
+                          : why == "banned" ? L.T("你已被此大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
                           : L.T("大厅服务器报错：", "Lobby server error: ") + why;
                     if ((why == "inmatch" || why == "pidexhausted" || why == "rankold" || (why == "ranked" && isMpJoin)) && DeniedMsg == null) { DeniedMsg = error; log(error); }
                     break;

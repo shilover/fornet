@@ -162,7 +162,7 @@ function CONSENT.privacyItems(lb, items, page)
         items[#items + 1] = { label = T("上一页", "PREVIOUS PAGE"), nav = "prev", act = function() NETUI.privPg = pg - 1; NETUI.sel = 1 end }
     end
     if pg == #pages then
-        items[#items + 1] = { label = T("撤回全部同意（下次用到时会再问）", "WITHDRAW ALL CONSENT (ASKED AGAIN NEXT TIME)"),
+        items[#items + 1] = { label = T("撤回全部同意（下次使用时重新确认）", "WITHDRAW ALL CONSENT (ASKED AGAIN NEXT TIME)"),
                               act = function() CONSENT.revokeAll(); netuiFlash(T("已撤回", "WITHDRAWN")) end }
     end
     items[#items + 1] = { label = T("返回", "BACK"), nav = "back", act = function() NETUI.privPg = 1; page("settings")() end }
@@ -313,7 +313,7 @@ function CONSENT.gate(cmd, extra, replay)
     -- 11-19：没装 / 没启用多人模块时没人登记 mp 这条同意。以前照样把 "mp" 加进 keys，面板翻到一条没有文案的同意页
     -- （只写 "This needs your consent first (the text is missing)"），房开不出来也进不去。这里直接拦下并说清楚。
     if isMp and not CONSENT.TEXT.mp then
-        netuiFlash(T("没装多人模块：只能开 / 加入旧版 1v1 房间", "NO MULTIPLAYER MODULE: CLASSIC 1V1 ROOMS ONLY"))
+        netuiFlash(T("未安装多人模块，仅可创建 / 加入旧版 1v1 房间", "NO MULTIPLAYER MODULE: CLASSIC 1V1 ROOMS ONLY"))
         return false
     end
     if isMp then
@@ -350,10 +350,10 @@ function CONSENT.items(lb, items, page)
     if not t then NETUI.page = "main"; return end
     if CONSENT.PER_SERVER[pd.key] then     -- 客户端自己告知：将连的是哪台（你填的地址），不是服务器说什么就是什么
         local addr = CONSENT.serverAddr()
-        items[#items + 1] = { label = string.format(T("将连接的大厅服务器：%s（你在系统设置里填的）", "LOBBY SERVER TO CONNECT: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未填", "NOT SET")), col = COL_ORANGE }
+        items[#items + 1] = { label = string.format(T("目标大厅服务器：%s（系统设置中指定）", "LOBBY SERVER TO CONNECT: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未设置", "NOT SET")), col = COL_ORANGE }
     end
     for _, line in ipairs(LANG.zh and t.zh or t.en) do CONSENT.wrap(items, line) end
-    items[#items + 1] = { label = T("（同意后不再问；文案更新会再问一次。详见 PRIVACY.md）", "(ASKED ONCE; ASKED AGAIN IF THIS TEXT CHANGES. SEE PRIVACY.md)") }
+    items[#items + 1] = { label = T("（条款更新时需重新确认，详见 PRIVACY.md）", "(ASKED ONCE; ASKED AGAIN IF THIS TEXT CHANGES. SEE PRIVACY.md)") }
     items[#items + 1] = { label = T("同意并继续", "AGREE AND CONTINUE"),
                           act = function()
                               CONSENT.grant(pd.key)
@@ -377,7 +377,7 @@ function CONSENT.textItems(items, k, indent)
     if not t then return end
     if CONSENT.PER_SERVER[k] then
         local addr = CONSENT.serverAddr()
-        items[#items + 1] = { label = (indent or "") .. string.format(T("将连接的大厅服务器：%s（你在系统设置里填的）", "LOBBY SERVER: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未填", "NOT SET")), col = COL_ORANGE }
+        items[#items + 1] = { label = (indent or "") .. string.format(T("目标大厅服务器：%s（系统设置中指定）", "LOBBY SERVER: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未设置", "NOT SET")), col = COL_ORANGE }
     end
     for _, line in ipairs(LANG.zh and t.zh or t.en) do CONSENT.wrap(items, line, indent) end
 end
@@ -414,7 +414,7 @@ end
 -- opn / op<i> = <已拉黑 0/1>|<连接方式>|<几秒前>|<昵称>；bln / bl<i> = <连接方式>|<拉黑时间 unix>|<昵称>
 local OPP = { who = 1, pg = 1, PER = 8 }
 -- 0.34：联系作者的提示（举报没了）。文案和 PRIVACY.md 同一处来源，别写两份
-OPP.CONTACT = { "遇到作弊 / 骚扰请联系你所用服务器的管理员（没有游戏内举报）", "FOR CHEATS / HARASSMENT, CONTACT THE ADMIN OF THE SERVER YOU USE (NO IN-GAME REPORTS)" }
+OPP.CONTACT = { "如遇作弊或骚扰，请联系所用服务器的管理员", "FOR CHEATS / HARASSMENT, CONTACT THE ADMIN OF THE SERVER YOU USE (NO IN-GAME REPORTS)" }
 
 function OPP.opp(lb, i)
     local b, mode, ago, nick = (lb["op" .. i] or ""):match("^([01])|([^|]*)|(%d+)|(.*)$")
@@ -443,7 +443,7 @@ function OPP.oppItems(lb, items, page)
                                   act = function() OPP.who = i; page("oppact")() end }
         end
     end
-    if n == 0 then items[#items + 1] = { label = T("（还没有对手）", "(NO OPPONENT YET)") } end
+    if n == 0 then items[#items + 1] = { label = T("（暂无对手记录）", "(NO OPPONENT YET)") } end
     items[#items + 1] = { label = string.format(T("黑名单（%d）…", "BLACKLIST (%d)..."), tonumber(lb.bln) or 0), act = function() OPP.pg = 1; page("blist")() end }
     items[#items + 1] = { label = T(OPP.CONTACT[1], OPP.CONTACT[2]) }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("settings") }
@@ -454,9 +454,9 @@ function OPP.actItems(lb, items, page)
     if not o then page("opp")(); return end
     items[#items + 1] = { label = T("对手：", "OPPONENT: ") .. clipText(o.nick, 16) .. "（" .. netModeName(o.mode) .. "，" .. blkAgo(o.ago) .. "）" }
     if o.blocked then
-        items[#items + 1] = { label = T("已在黑名单里（上一页的\"黑名单\"里可以解除）", "ALREADY BLOCKED (UNBLOCK IT IN THE BLACKLIST)") }
+        items[#items + 1] = { label = T("已在黑名单中（可在上一页的\"黑名单\"中移除）", "ALREADY BLOCKED (UNBLOCK IT IN THE BLACKLIST)") }
     else
-        items[#items + 1] = { label = T("拉黑（以后不让他进我的房、不列他的房）", "BLOCK (REFUSE HIM, HIDE HIS ROOMS)"),
+        items[#items + 1] = { label = T("拉黑（禁止其进入我的房间，并隐藏其房间）", "BLOCK (REFUSE HIM, HIDE HIS ROOMS)"),
                               act = function() netuiCmd("block", "who=" .. OPP.who .. "\n"); netuiFlash(T("已拉黑", "BLOCKED")) end }
     end
     items[#items + 1] = { label = T("返回", "BACK"), act = page("opp") }
@@ -468,12 +468,12 @@ function OPP.listItems(lb, items, page)
     local shown = math.min(n, 40)
     local pages = math.max(1, math.ceil(shown / OPP.PER))
     OPP.pg = math.min(math.max(OPP.pg, 1), pages)
-    if n == 0 then items[#items + 1] = { label = T("（黑名单是空的）", "(THE BLACKLIST IS EMPTY)") } end
+    if n == 0 then items[#items + 1] = { label = T("（黑名单为空）", "(THE BLACKLIST IS EMPTY)") } end
     for i = (OPP.pg - 1) * OPP.PER + 1, math.min(OPP.pg * OPP.PER, shown) do
         local mode, at, nick = (lb["bl" .. i] or ""):match("^([^|]*)|(%d+)|(.*)$")
         if mode then
-            items[#items + 1] = { label = T("解除：", "UNBLOCK: ") .. clipText(nick, 16) .. "  " .. netModeName(mode) .. "  " .. os.date("%m-%d", tonumber(at) or 0),
-                                  act = function() netuiCmd("unblock", "i=" .. i .. "\n"); netuiFlash(T("已解除", "UNBLOCKED")) end }
+            items[#items + 1] = { label = T("移除：", "UNBLOCK: ") .. clipText(nick, 16) .. "  " .. netModeName(mode) .. "  " .. os.date("%m-%d", tonumber(at) or 0),
+                                  act = function() netuiCmd("unblock", "i=" .. i .. "\n"); netuiFlash(T("已移除", "UNBLOCKED")) end }
         end
     end
     if OPP.pg < pages then items[#items + 1] = { label = T("下一页", "NEXT PAGE"), nav = "next", act = function() OPP.pg = OPP.pg + 1; NETUI.sel = 1 end } end
@@ -586,12 +586,12 @@ local function netuiItems(lb, tn)
             local md = "Mods\\" .. (tostring(ROOT):match("([^/\\]+)[/\\]*$") or "?")     -- F5：模组目录名不写死
             local why = NETUI.launchWhy
             local hint
-            if exe then hint = T("（还不行：手动打开 " .. md .. "\\" .. LOBBY_EXE .. "）", "(STILL NOT: OPEN " .. md .. "\\" .. LOBBY_EXE .. ")")
-            elseif why == "appcontrol" then hint = T("（Windows 拦的：关掉“智能应用控制”后重启游戏）", "(BLOCKED BY WINDOWS: TURN OFF SMART APP CONTROL, THEN RESTART)")
-            elseif why == "missing" then hint = T("（从压缩包重新解压 fornet_lobby.dll，杀软里放行）", "(RE-EXTRACT fornet_lobby.dll AND ALLOW IT IN YOUR ANTIVIRUS)")
-            elseif why == "noloadlib" then hint = T("（换能载 DLL 的 UE4SS 版本）", "(USE A UE4SS BUILD THAT CAN LOAD DLLS)")
-            elseif why == "silent" then hint = T("（原因看 " .. md .. "\\net\\lobby_errors.log；重启游戏再试）", "(SEE " .. md .. "\\net\\lobby_errors.log; RESTART AND RETRY)")
-            else hint = T("（重启游戏；详情看 logs\\<日期>\\mp_probe.log）", "(RESTART THE GAME; DETAILS IN logs\\<date>\\mp_probe.log)") end
+            if exe then hint = T("（仍无法启动：手动打开 " .. md .. "\\" .. LOBBY_EXE .. "）", "(STILL NOT: OPEN " .. md .. "\\" .. LOBBY_EXE .. ")")
+            elseif why == "appcontrol" then hint = T("（被 Windows 拦截：请关闭“智能应用控制”并重启）", "(BLOCKED BY WINDOWS: TURN OFF SMART APP CONTROL, THEN RESTART)")
+            elseif why == "missing" then hint = T("（请重新解压 fornet_lobby.dll 并在杀软中放行）", "(RE-EXTRACT fornet_lobby.dll AND ALLOW IT IN YOUR ANTIVIRUS)")
+            elseif why == "noloadlib" then hint = T("（请更换支持载入 DLL 的 UE4SS 版本）", "(USE A UE4SS BUILD THAT CAN LOAD DLLS)")
+            elseif why == "silent" then hint = T("（原因见 " .. md .. "\\net\\lobby_errors.log；重启游戏后重试）", "(SEE " .. md .. "\\net\\lobby_errors.log; RESTART AND RETRY)")
+            else hint = T("（请重启游戏；详情见 logs\\<日期>\\mp_probe.log）", "(RESTART THE GAME; DETAILS IN logs\\<date>\\mp_probe.log)") end
             items[#items + 1] = { label = hint, col = (why == "appcontrol") and COL_RED or nil }
         end
         return items
@@ -624,7 +624,7 @@ local function netuiStatus(lb, tn)
         if NETUI.launchErr then
             return T("联机程序启动失败：", "HELPER FAILED: ") .. clipText(NETUI.launchErr, 24), COL_RED
         end
-        return T("联机程序没响应", "THE ONLINE HELPER IS NOT RESPONDING"), COL_RED
+        return T("联机程序无响应", "THE ONLINE HELPER IS NOT RESPONDING"), COL_RED
     end
     local b = NETUI.busy
     if b then return T(b.zh, b.en) .. ({ ".", "..", "..." })[math.floor(tn * 3) % 3 + 1], COL_ORANGE end   -- 点会动
@@ -639,7 +639,7 @@ local function netuiStatus(lb, tn)
     if NETUI.viaServer(lb.mode) and (lb.srverr or "") ~= "" and lb.connected ~= "1" then return clipText(lb.srverr, 34), COL_RED end
     local role, conn = lb.role or "none", lb.connected == "1"
     if role == "none" then
-        if lb.mode == "ai" then return T("未开始  和本机 AI 对战，不联网", "NOT STARTED  OFFLINE, AGAINST THE COMPUTER"), COL_GRAY end
+        if lb.mode == "ai" then return T("未开始  与本机 AI 对战，无需联网", "NOT STARTED  OFFLINE, AGAINST THE COMPUTER"), COL_GRAY end
         return T("未联机", "OFFLINE") .. "  " .. clipText(lb.myaddr, 40), COL_GRAY
     end
     local who = (lb.peername or "") ~= "" and lb.peername or (lb.peer or "")
@@ -650,7 +650,7 @@ local function netuiStatus(lb, tn)
                    or (lb.mp == "1" and (lb.mphostaddr or "") ~= "") and (T("  房主地址 ", "  HOST ") .. clipText(lb.mphostaddr, 28)) or ""
         return T("已连接 ", "CONNECTED ") .. clipText(who, 18) .. (ping >= 0 and string.format("  %dms", ping) or "")
                .. (route and ("  " .. route) or "") .. ha
-               .. (lb.aiwait == "1" and (T("  房间开着：", "  ROOM: ") .. clipText(lb.aiwaitaddr, 22)) or ""), COL_GREEN
+               .. (lb.aiwait == "1" and (T("  房间开放中：", "  ROOM: ") .. clipText(lb.aiwaitaddr, 22)) or ""), COL_GREEN
     end
     -- 实测：多人房里 connected 是旧 1v1 的"有对手包"，对决没人上场时为 0 → 4 人的房间房主写"等对方加入"、客机写"正在连接"。
     -- 房里有别人就按多人房显示
@@ -664,7 +664,7 @@ local function netuiStatus(lb, tn)
     if role == "host" then
         local ha = (lb.mp == "1" and (lb.room or "") ~= "") and (T("房间号 ", "ROOM ") .. lb.room)
                    or (lb.mp == "1" and (lb.mphostaddr or "") ~= "") and (T("房主地址 ", "HOST ") .. clipText(lb.mphostaddr, 28)) or clipText(lb.myaddr, 22)
-        return T("主机：等对方加入  ", "HOSTING: WAITING  ") .. ha, COL_ORANGE
+        return T("房主：等待对手加入  ", "HOSTING: WAITING  ") .. ha, COL_ORANGE
     end
     if route then return T("正在连接（", "CONNECTING (") .. route .. T("）", ")"), COL_ORANGE end
     return T("正在连接 ", "CONNECTING ") .. clipText(who, 24), COL_ORANGE
@@ -759,7 +759,7 @@ local function netuiRows(tn)
         local w = cap - 2
         first = math.max(1, math.min((NETUI.sel or 1) - w // 2, #items - w + 1))
         last = first + w - 1
-        rows[#rows + 1] = first > 1 and { c = T("（上面还有 " .. (first - 1) .. " 项）", "(" .. (first - 1) .. " MORE ABOVE)"), col = COL_GRAY, size = 0.55 } or nil
+        rows[#rows + 1] = first > 1 and { c = T("（上方还有 " .. (first - 1) .. " 项）", "(" .. (first - 1) .. " MORE ABOVE)"), col = COL_GRAY, size = 0.55 } or nil
     end
     for i = first, last do
         local it = items[i]
@@ -767,7 +767,7 @@ local function netuiRows(tn)
         rows[#rows + 1] = { c = sel and ("> " .. it.label .. " <") or it.label, col = sel and COL_WHITE or itemCol(it) or COL_GRAY, size = 0.7 }
     end
     if last < #items then
-        rows[#rows + 1] = { c = T("（下面还有 " .. (#items - last) .. " 项）", "(" .. (#items - last) .. " MORE BELOW)"), col = COL_GRAY, size = 0.55 }
+        rows[#rows + 1] = { c = T("（下方还有 " .. (#items - last) .. " 项）", "(" .. (#items - last) .. " MORE BELOW)"), col = COL_GRAY, size = 0.55 }
     end
     rows[#rows + 1] = { c = T("PgUp/PgDn 选择   End 确定 / 换方式", "PGUP/PGDN SELECT   END OK / CHANGE VIA"),
                         col = COL_LABEL, size = 0.55 }

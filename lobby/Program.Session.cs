@@ -1198,7 +1198,7 @@ namespace ForNet
                     }
                     else
                     {
-                        QueueMsg = L.T("等第二位选手", "Waiting for second player");
+                        QueueMsg = L.T("等待第二位选手", "Waiting for second player");
                         if ((now - lastHostSpecKeepalive).TotalSeconds >= 0.5)
                         {
                             lastHostSpecKeepalive = now;
@@ -1254,7 +1254,7 @@ namespace ForNet
             relayReq = null;
             if (req == "down" && !RelayOn)
             {
-                if (!q.HasPeer || !q.CanPromote) { QueueMsg = L.T("要有对手、也要有人排队才能下场", "Need an opponent and someone waiting"); return; }
+                if (!q.HasPeer || !q.CanPromote) { QueueMsg = L.T("需有对手与候场者方可退场", "Need an opponent and someone waiting"); return; }
                 var p2 = rh.PromoteSecond();
                 if (p2 == null) return;
                 rh.NoOut = true;
@@ -1308,14 +1308,14 @@ namespace ForNet
         {
             var lk = T as IQueueHost;
             if (lk == null || Role != "host") return false;
-            if (!lk.CanPromote) { QueueMsg = L.T("没人排队，不换", "Nobody is waiting"); return false; }
+            if (!lk.CanPromote) { QueueMsg = L.T("无人候场，不轮换", "Nobody is waiting"); return false; }
             rotateWhy = why ?? "";
             return true;
         }
 
         void DoRotate(IQueueHost lk, string why)
         {
-            if (!lk.CanPromote) { QueueMsg = L.T("没人排队，不换", "Nobody is waiting"); return; }
+            if (!lk.CanPromote) { QueueMsg = L.T("无人候场，不轮换", "Nobody is waiting"); return; }
             var who = rotateWho;
             rotateWho = null;
             var rh = T as IRelayHost;

@@ -87,7 +87,7 @@ namespace ForNet
                     role = w;
                     MatchHost = wantMatchHost;
                     if (ss != null) ss.SpecMode = w == "spec";
-                    QueueMsg = w == "client" ? L.T("轮到你上场了", "Your turn to play") : L.T("你下场观战了", "You are spectating now");
+                    QueueMsg = w == "client" ? L.T("轮到你出场了", "Your turn to play") : L.T("你已退场观战", "You are spectating now");
                 }
             }
             var lkMesh = T as Link;

@@ -306,7 +306,7 @@ namespace ForNet
         public string Hint(bool brief = false)
         {
             var now = DateTime.UtcNow;
-            if (Denied) return brief ? L.T("被房主拒绝", "REFUSED BY THE HOST") : L.T("被房主拒绝（你在对方的黑名单里）", "Refused by the host (you are on their blacklist)");
+            if (Denied) return brief ? L.T("被房主拒绝", "REFUSED BY THE HOST") : L.T("被房主拒绝（你在对方的黑名单中）", "Refused by the host (you are on their blacklist)");
             Func<DateTime, bool> recent = t => (now - t).TotalSeconds < 5;
             if (recent(atTime) || recent(atNakTime))
                 return brief ? L.T("两边时钟差超过 2 分钟，包被拒收", "CLOCKS DIFFER BY OVER 2 MIN")

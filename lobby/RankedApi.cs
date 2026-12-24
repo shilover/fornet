@@ -117,7 +117,7 @@ namespace ForNet
             Send("req", "import", "key", k ?? "");
             var r = R("_imp");
             if (r == "ok") { why = ""; return true; }
-            why = r.StartsWith("err:") ? r.Substring(4) : L.T("排位插件没回应", "Ranked plugin did not answer");
+            why = r.StartsWith("err:") ? r.Substring(4) : L.T("排位插件无响应", "Ranked plugin did not answer");
             return false;
         }
         public string TitleOf(string pid)

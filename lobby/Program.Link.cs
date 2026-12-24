@@ -70,7 +70,7 @@ namespace ForNet
         {
             if (s != null && s.IndexOf("pidpolicy", StringComparison.Ordinal) >= 0) return L.T("等待房主更新编号策略，请稍后重试", "Waiting for the host's new player ID policy; retry shortly");
             if (s != null && s.IndexOf("pidexhausted", StringComparison.Ordinal) >= 0) return L.T("本轮房间编号已耗尽，请重建房间", "Room player IDs exhausted; recreate the room");
-            if (s != null && s.IndexOf("inmatch", StringComparison.Ordinal) >= 0) return L.T("对局进行中，这局打完再进", "Match in progress, join after it ends");
+            if (s != null && s.IndexOf("inmatch", StringComparison.Ordinal) >= 0) return L.T("对局进行中，请于本局结束后加入", "Match in progress, join after it ends");
             if (s != null && s.IndexOf("|full", StringComparison.Ordinal) >= 0) return L.T("房间已满", "Room is full");
             return L.T("房间暂不可加入", "Room cannot be joined right now");
         }

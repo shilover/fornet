@@ -334,7 +334,7 @@ function RFP.rows()
         local en = pt and table.concat(RFP.diff(RFP.text, pt, 3, 2), ", ") or "?"
         c = string.format(T("双方规则不一致：%s", "RULES DIFFER: %s"), T(zh, en))
     else
-        c = T("对方模组版本较旧，没报规则，双方数值可能不一致", "OPPONENT'S MOD IS OLD: RULES MAY DIFFER")
+        c = T("对方模组版本过低，无法核对规则，双方数值可能不一致", "OPPONENT'S MOD IS OLD: RULES MAY DIFFER")
     end
     local lk = F.lockedBy()
     if lk and lk.rules() and lk.fpNote then c = c .. T(lk.fpNote[1], lk.fpNote[2]) end     -- 定死规则的来源（排位）：本场可能不计分

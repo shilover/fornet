@@ -195,7 +195,7 @@ namespace ForNet
                 var text = WireTag.S + "|OL|" + (tok.Length > 0 ? tok : "-") + "|" + Esc(area) + "|" + ix + "|" + iy + "|"
                          + (hideNow || lanEp.Length == 0 ? "-" : lanEp) + "|" + (hideNow ? "1" : "0") + "|" + HardPeers + "\npad=0123456789abcdef0123456789abcdef";
                 pick.SendQuery(sock, Kv.Utf8.GetBytes(text));
-                if (lastAns != DateTime.MinValue && (now - lastAns).TotalSeconds > 5) { Status = L.T("大厅服务器没回应", "No answer from the lobby server"); nearSt = "noanswer"; lastAns = DateTime.MinValue; }
+                if (lastAns != DateTime.MinValue && (now - lastAns).TotalSeconds > 5) { Status = L.T("大厅服务器无响应", "No answer from the lobby server"); nearSt = "noanswer"; lastAns = DateTime.MinValue; }
                 else if (lastAns == DateTime.MinValue && Status == "") Status = L.T("正在连接", "Connecting");
             }
             Punch(now);
@@ -218,7 +218,7 @@ namespace ForNet
             if (sock != null && srv == sockFor) return true;
             CloseSock();
             var ep = LobbyServer.Resolve(srv);
-            if (ep == null) { Status = L.T("大厅服务器地址解析不了", "Cannot resolve the lobby server"); return false; }
+            if (ep == null) { Status = L.T("大厅服务器地址解析失败", "Cannot resolve the lobby server"); return false; }
             try
             {
                 sock = NetBind.QueryUdp(ep);
@@ -235,7 +235,7 @@ namespace ForNet
                 }
                 return true;
             }
-            catch (Exception ex) { sock = null; Status = L.T("开不了端口：", "Cannot open a socket: ") + ex.Message; return false; }
+            catch (Exception ex) { sock = null; Status = L.T("端口开启失败：", "Cannot open a socket: ") + ex.Message; return false; }
         }
 
         void PeerSend(Peer p, string text)
@@ -380,7 +380,7 @@ namespace ForNet
             else if (text.StartsWith(WireTag.S + "|ERR|-|noonline"))
             {
                 lastAns = DateTime.UtcNow;
-                Status = L.T("这台大厅服务器没开在线模式", "This lobby server has no online mode");
+                Status = L.T("此大厅服务器未开启「附近」", "This lobby server has no online mode");
                 nearSt = "noonline";
             }
         }

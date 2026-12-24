@@ -78,13 +78,13 @@ namespace ForNet
                         else if (Mode == "bridge")
                         {
                             ulong bid = Addr.BridgeId(target);
-                            if (bid == 0) { Warn(L.T("这不是有效的桥接 ID：", "Not a valid bridge ID: ") + target); break; }
+                            if (bid == 0) { Warn(L.T("桥接 ID 无效：", "Not a valid bridge ID: ") + target); break; }
                             StartSession("client", null, bid);
                         }
                         else
                         {
                             var mep = Addr.ParseDirect(target, Session.GamePort);
-                            if (mep == null) { Warn(L.T("认不出这个地址：", "Can't resolve this address: ") + target); break; }
+                            if (mep == null) { Warn(L.T("地址无法识别：", "Can't resolve this address: ") + target); break; }
                             StartSession("client", mep);
                         }
                     }
@@ -155,12 +155,12 @@ namespace ForNet
                 case "port":
                     int p;
                     if (d.TryGetValue("port", out v) && int.TryParse(v.Trim(), out p) && p > 0 && p < 65536) { SetPort(p); portBox.Text = cfg.Port.ToString(); }
-                    else Warn(L.T("端口要是 1–65535 的数字", "The port must be a number from 1 to 65535"));
+                    else Warn(L.T("端口须为 1–65535 的数字", "The port must be a number from 1 to 65535"));
                     break;
                 case "secret":   // v0.22.0 联机密码；空 = 清掉（不签名）。联机中不能改：签名是每次联机开始时定的
                     if (d.TryGetValue("secret", out v))
                     {
-                        if (session != null) { Warn(L.T("联机中不能改联机密码，先断开", "Disconnect before changing the connection password")); break; }
+                        if (session != null) { Warn(L.T("联机中无法更改联机密码，请先断开", "Disconnect before changing the connection password")); break; }
                         cfg.Secret = v.Trim(); secretBox.Text = cfg.Secret; cfg.Save();
                         lastLog = DateTime.Now.ToString("HH:mm:ss ") + (cfg.Secret.Length > 0 ? L.T("联机密码已设置", "Connection password set") : L.T("联机密码已清除", "Connection password cleared"));
                     }
@@ -184,7 +184,7 @@ namespace ForNet
                         var nl = cfg.AiLoad.Clone();
                         bool ok = true;
                         foreach (var k in nl.CmdKeys) if (d.TryGetValue(k, out v)) ok &= nl.Set(k, v);     // F5：键名归游戏适配
-                        if (!ok) { Warn(L.T("AI 装备的值不合法，没改", "Invalid AI loadout value; nothing changed")); break; }
+                        if (!ok) { Warn(L.T("AI 装备数值无效，未更改", "Invalid AI loadout value; nothing changed")); break; }
                         cfg.AiLoad = nl; cfg.Save();
                         if (ai != null) ai.Load = nl.Clone();
                         if (session != null) session.UpdateMpAiConfig(cfg.AiLevel, cfg.AiLoad);
@@ -210,7 +210,7 @@ namespace ForNet
                     if (d.TryGetValue("server", out v))
                     {
                         v = v.Trim();
-                        if (v.Length > 0 && LobbyServer.Resolve(v) == null) { Warn(L.T("认不出这个服务器地址：", "Can't resolve this server address: ") + v); break; }
+                        if (v.Length > 0 && LobbyServer.Resolve(v) == null) { Warn(L.T("服务器地址无法识别：", "Can't resolve this server address: ") + v); break; }
                         cfg.Server = v; srvBox.Text = v; cfg.Save();
                     }
                     break;
@@ -223,7 +223,7 @@ namespace ForNet
                         var a = waitSes != null ? CopyOf(waitMode, waitSes) : CopyAddr();
                         if (d.TryGetValue("v6", out v) && v == "1") a = MyV6(session);     // 面板"复制我的 IPv6 地址"
                         if (d.TryGetValue("v4", out v) && v == "1") { string np; a = MyV4(session, out np); }     // 11-15 面板"复制我的 IPv4 地址"
-                        if (a.Length == 0 || a.StartsWith(":")) { Warn(L.T("现在没有可复制的地址（", "No address to copy yet (") + MyAddr() + L.T("）", ")")); break; }
+                        if (a.Length == 0 || a.StartsWith(":")) { Warn(L.T("暂无可复制的地址（", "No address to copy yet (") + MyAddr() + L.T("）", ")")); break; }
                         try { Clipboard.SetText(a); lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("已复制：", "Copied: ") + a; }
                         catch (Exception ex) { Warn(L.T("复制失败：", "Copy failed: ") + ex.Message); }
                     }
@@ -246,7 +246,7 @@ namespace ForNet
                     }
                     break;
                 case "rankexport":   // 把排位密钥复制到剪贴板（换电脑用）
-                    try { Clipboard.SetText(Rank.ExportKey()); lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("排位密钥已复制到剪贴板，别发给别人", "Ranked key copied; keep it private"); }
+                    try { Clipboard.SetText(Rank.ExportKey()); lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("排位密钥已复制到剪贴板，切勿外泄", "Ranked key copied; keep it private"); }
                     catch (Exception ex) { Warn(L.T("复制失败：", "Copy failed: ") + ex.Message); }
                     break;
                 case "rankimport":   // 从剪贴板导入排位密钥
@@ -258,21 +258,21 @@ namespace ForNet
                     }
                     break;
                 case "bridgetest":   // 桥接连接自检（单机），结果在 net\steam_conn.log
-                    if (session != null || waitSes != null) Warn(L.T("先断开联机再做桥接自检", "Disconnect before the bridge self-test"));
+                    if (session != null || waitSes != null) Warn(L.T("请先断开联机，再进行桥接自检", "Disconnect before the bridge self-test"));
                     else
                     {
                         string tv;
                         ulong target = 0;
                         if (d.TryGetValue("target", out tv)) target = Addr.BridgeId(tv);
-                        if (Bridge.SelfTest(target)) lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("桥接自检开始，约 12 秒，结果写进 net\\steam_conn.log", "Bridge self-test started (~12 s), see net\\steam_conn.log");
+                        if (Bridge.SelfTest(target)) lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("桥接自检已开始，约 12 秒，结果写入 net\\steam_conn.log", "Bridge self-test started (~12 s), see net\\steam_conn.log");
                         else Warn(Bridge.Error);
                     }
                     break;
                 case "block":      // 拉黑最近第 who 个对手（1 = 当前 / 最近）
                     {
                         var o = OppAt(d);
-                        if (o == null) { lastLog = L.T("没有可拉黑的对手（还没收到对方的包）", "No opponent to block yet"); break; }
-                        if (!Blacklist.Add(o)) { lastLog = L.T("对方没有可用的标识，拉黑不了", "Nothing identifies this opponent; cannot block"); break; }
+                        if (o == null) { lastLog = L.T("暂无可拉黑的对手（尚未收到对方数据）", "No opponent to block yet"); break; }
+                        if (!Blacklist.Add(o)) { lastLog = L.T("对方缺少标识，无法拉黑", "Nothing identifies this opponent; cannot block"); break; }
                         lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("已拉黑：", "Blocked: ") + (o.Nick.Length > 0 ? o.Nick : o.Uid);
                         NetLog.W("拉黑：" + (o.Uid.Length > 0 ? "uid " : "") + (o.Sh.Length > 0 ? "sh " : ""));
                         // 拉黑的是自己正连着的主机：断开（自己是主机时收包那一层会把他拒掉，不用断）
@@ -340,7 +340,7 @@ namespace ForNet
                     lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("已清除本地联机记录", "Local play history cleared");
                     break;
                 case "ext":       // X2 扩展包 → 自己的联机程序插件（Lua API.lobby.cmd 已查过同意；这里 send 时再查一次）
-                    if (d.TryGetValue("plugin", out v) && !Ext.Cmd(v, d)) lastLog = L.T("扩展插件没载入：", "Extension plugin not loaded: ") + v;
+                    if (d.TryGetValue("plugin", out v) && !Ext.Cmd(v, d)) lastLog = L.T("扩展插件未载入：", "Extension plugin not loaded: ") + v;
                     break;
                 case "cfgfetch":  // 0.34 最终方案 4：玩家在面板点"获取服务器数值表"（Lua 那边已二次确认）
                     cfgFetch.Request();
@@ -865,7 +865,7 @@ namespace ForNet
             {
                 NetLog.W("被房主拒绝（在对方的黑名单里），断开");
                 StopSession();
-                Warn(L.T("被房主拒绝（你在对方的黑名单里）", "Refused by the host (you are on their blacklist)"));
+                Warn(L.T("被房主拒绝（你在对方的黑名单中）", "Refused by the host (you are on their blacklist)"));
                 return;
             }
             var mRef = s != null && s.Role != "host" ? s.T as IMpLink : null;
@@ -910,7 +910,7 @@ namespace ForNet
             {
                 if (Mode == "ranked" && Rank.Support == 0 && s == null)
                 {
-                    lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("这台大厅服务器没开" + GameInfo.RankedLongZh + "，换回服务器大厅", "This lobby server has no ranked mode; back to the lobby server");
+                    lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("此大厅服务器未开启" + GameInfo.RankedLongZh + "，换回服务器大厅", "This lobby server has no ranked mode; back to the lobby server");
                     cfg.Mode = "server"; cfg.Save();
                 }
                 ApplyLang();     // 重填连接方式下拉框（里面会再调 Tick，shownSupport 已经更新，不会再进来）
