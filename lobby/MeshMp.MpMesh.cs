@@ -1075,6 +1075,7 @@ namespace ForNet
                     if (p.Pid == MyPid || p.IsAi) continue;
                     string msg = WireTag.P + "MP\npid=" + p.Pid + "\nn=" + n + "\nmax=" + MpMax + "\nl=" + roster + "\nepoch=" + Epoch + "\nowner=" + HostPid
                         + (HideMe ? "\nhidehost=1" : "") + (hostInMatch && !DuelOn ? "\ninmatch=1" : "") + "\nbm=" + BridgeModePref
+                        + (noHost.Count > 0 ? "\nnohost=" + PidsCsv(noHost) : "")
                         + (aiCsv.Length > 0 ? "\nai=" + aiCsv : "") + "\nmdzl=" + mdzCsv + "\n";
                     SendControl(p.Pid, msg);
                 }
@@ -1182,9 +1183,41 @@ namespace ForNet
         // 只有选中自己的那台升代数、宣布；别人不动 HostPid，等它宣布（OnMpInfo 收到更大代数才换）。
         // 这样某一台只是自己和房主断了时不会单方面认一个别人不认的房主；等 6 秒还没人宣布就跳过那个候选人重选。
         public bool AllowHostMigration = true;     // 仅经房主桥接的房没有成员间迁移路径
+        // 不接任房主的人（只观战的）：由房主的模组告诉联机程序（命令 mpnohost l=2,4），随房间信息发给所有人，大家按同一份名单选。
+        // 房主走后没有一个能接的 = 房间关掉，留下的人断开并看到原因
+        readonly HashSet<int> noHost = new HashSet<int>();
+        static HashSet<int> ParsePids(string csv)
+        {
+            var set = new HashSet<int>();
+            foreach (var x in (csv ?? "").Split(','))
+            {
+                int pid;
+                if (int.TryParse(x, out pid) && pid > 0) set.Add(pid);
+            }
+            return set;
+        }
+        static string PidsCsv(HashSet<int> set)
+        {
+            var l = new List<int>(set);
+            l.Sort();
+            return string.Join(",", l.ConvertAll(x => x.ToString()).ToArray());
+        }
+        void TakeNoHost(string csv) { lock (sync) { noHost.Clear(); noHost.UnionWith(ParsePids(csv)); } }
+        public bool SetNoHost(string csv)      // 房主：名单变了马上广播一次
+        {
+            if (!IsHost) return false;
+            lock (sync)
+            {
+                if (noHost.SetEquals(ParsePids(csv))) return true;
+                TakeNoHost(csv);
+                Log(L.T("多人网状：不接任房主的人 → ", "Mesh: not eligible as host -> ") + (noHost.Count > 0 ? PidsCsv(noHost) : L.T("无", "none")));
+            }
+            BroadcastMpInfo();
+            return true;
+        }
         public void MigrateHost(string why)
         {
-            if (!AllowHostMigration) return;
+            if (!AllowHostMigration || RefusedWhy != null) return;
             DateTime now = DateTime.UtcNow;
             int oldHost, nextHost, nextEpoch = 0;
             bool self;
@@ -1198,20 +1231,36 @@ namespace ForNet
                     skipCands.Add(waitNewHost);
                     Log(L.T("多人网状：候选房主没宣布，跳过 ", "Mesh: candidate host never announced, skipping ") + waitNewHost);
                 }
-                int minPid = MyPid > 0 && !skipCands.Contains(MyPid) && !HideMe ? MyPid : int.MaxValue;     // 开了隐藏 IP 的人不当新房主
+                bool meOk = !noHost.Contains(MyPid);
+                int minPid = MyPid > 0 && !skipCands.Contains(MyPid) && !HideMe && meOk ? MyPid : int.MaxValue;     // 开了隐藏 IP 的人不当新房主
+                int hiddenPid = int.MaxValue;
                 foreach (var kv in peers)
                 {
                     int pid = kv.Key;
-                    if (pid == oldHost || pid <= 0 || skipCands.Contains(pid) || aiPids.Contains(pid)) continue;
+                    if (pid == oldHost || pid <= 0 || skipCands.Contains(pid) || aiPids.Contains(pid) || noHost.Contains(pid)) continue;
                     MpPeerState p = kv.Value;
-                    if (p.Hidden || p.IsAi) continue;     // 不把 AI 选成新房主
+                    if (p.IsAi) continue;     // 不把 AI 选成新房主
                     double age = (now - p.LastAnyRx).TotalSeconds;
                     bool active = (p.LastAnyRx != DateTime.MinValue && age < HostLostAfter)
                                || (p.LastAnyRx == DateTime.MinValue && (now - p.BornAt).TotalSeconds < HostLostAfter);
                     if (HideMe && RelayOnly(p)) active = true;     // 我和它之间只经旧房主：房主一走就看不到它的动静，不能当它走了
-                    if (active && pid < minPid) minPid = pid;
+                    if (!active) continue;
+                    if (p.Hidden) { if (pid < hiddenPid) hiddenPid = pid; }
+                    else if (pid < minPid) minPid = pid;
                 }
-                if (minPid == int.MaxValue) { if (MyPid > 0) minPid = MyPid; else return; }
+                if (minPid == int.MaxValue)
+                {
+                    if (MyPid <= 0) return;
+                    if (meOk) minPid = MyPid;
+                    else if (hiddenPid != int.MaxValue) minPid = hiddenPid;     // 只剩开了隐藏 IP 的能接：等他自己接
+                    else
+                    {
+                        Log(L.T("多人网状：房主离开（", "Mesh: host left (") + why + L.T("），剩下的都是观战的，房间关了", "), only spectators remain, room closed"));
+                        RefusedMsg = L.T("房主离开了，房里只剩观战的人，房间关了", "The host left and only spectators remained, so the room was closed");
+                        RefusedWhy = "hostgone";
+                        return;
+                    }
+                }
                 nextHost = minPid;
                 self = nextHost == MyPid;
                 Log(L.T("多人网状：房主离开（", "Mesh: host left (") + why + ") old=" + oldHost + L.T(" 候选=", " candidate=") + nextHost + (self ? L.T("（自己）", " (me)") : ""));

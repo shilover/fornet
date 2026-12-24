@@ -1108,7 +1108,7 @@ namespace ForNet
 
         // 12-02：只表达"现在的设置是多少"的命令，一批里同一种只留最后一条（位置也按最后一条）。会换会话 / 方式的命令（stop、host、join…）
         // 当分界：分界两边各合各的，不跨过去（stop 之前的 mptag 不能挪到 stop 之后的新房间里）
-        static readonly HashSet<string> CoalesceKeep = new HashSet<string> { "mptag", "mpsize", "mpai" };
+        static readonly HashSet<string> CoalesceKeep = new HashSet<string> { "mptag", "mpsize", "mpai", "mpnohost" };
         internal static List<Dictionary<string, string>> CoalesceCmds(List<string> raw)
         {
             var all = new List<Dictionary<string, string>>();

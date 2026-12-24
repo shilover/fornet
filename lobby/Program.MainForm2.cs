@@ -305,6 +305,12 @@ namespace ForNet
                         if (d.TryGetValue("n", out v) && int.TryParse(v, out n)) Session.ApplyMpSize(session, n, m => Warn(m));
                     }
                     break;
+                case "mpnohost":       // 房主：哪些人不接任房主（只观战的），l=<编号,编号…>，空 = 谁都能接
+                    {
+                        var mhN = session != null ? session.T as IMpLink : null;
+                        if (mhN != null && mhN.Mesh != null) mhN.Mesh.SetNoHost(d.TryGetValue("l", out v) ? v : "");
+                    }
+                    break;
                 case "mpai":           // 多人本地 AI 数量 n=<0..MpMax-1>
                     {
                         int n;
@@ -852,7 +858,7 @@ namespace ForNet
             if (mRef != null && mRef.Mesh != null && mRef.Mesh.RefusedWhy != null)
             {
                 string rmsg = !string.IsNullOrEmpty(mRef.Mesh.RefusedMsg) ? mRef.Mesh.RefusedMsg : L.T("被房主拒绝：", "Refused by the host: ") + mRef.Mesh.RefusedWhy;
-                NetLog.W("对决被拒绝，断开：" + rmsg);
+                NetLog.W("多人房断开：" + rmsg);
                 StopSession();
                 Warn(rmsg);
                 return;

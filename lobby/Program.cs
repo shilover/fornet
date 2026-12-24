@@ -630,6 +630,12 @@ namespace ForNet
                                 string nv; int n;
                                 if (cmdd.TryGetValue("n", out nv) && int.TryParse(nv, out n)) Session.ApplyMpSize(s, n, log);
                             }
+                            else if (c == "mpnohost")   // 房主：哪些人不接任房主（命令行 / 测试用）
+                            {
+                                string lv;
+                                var mhN = s.T as IMpLink;
+                                if (mhN != null && mhN.Mesh != null) mhN.Mesh.SetNoHost(cmdd.TryGetValue("l", out lv) ? lv : "");
+                            }
                             else if (c == "mpai")       // 多人本地 AI（命令行 / 测试用）
                             {
                                 string nv; int n;

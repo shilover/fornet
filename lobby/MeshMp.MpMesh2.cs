@@ -108,6 +108,9 @@ namespace ForNet
                 BroadcastMpInfo();
                 return;
             }
+            string nhv;
+            q.TryGetValue("nohost", out nhv);
+            TakeNoHost(nhv);
             string bmv;
             int bm;
             if (q.TryGetValue("bm", out bmv) && int.TryParse(bmv, out bm) && bm >= 0 && bm <= 2) HostBridgeMode = bm;
