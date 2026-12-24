@@ -84,7 +84,7 @@ namespace ForNet
         public int DirectRxCount, ViaRxCount;
         public long StateTx, FwdTx;      // 对决统计：我发给它的自己的状态包 / 我（当转发机）转给它的选手包
         public string RouteWhy = "";
-        public DateTime ByeAt = DateTime.MinValue;     // 成员正常退出时发来的告别（只有房主记；之后 1 秒以上又有包 = 回来了，作废）
+        public DateTime ByeAt = DateTime.MinValue;     // 成员正常退出时发来的告别（之后 1 秒以上又有包 = 回来了，作废）
         public double PeerHostAge = -1;                // 成员报给我的它最后收到房主包的间隔（秒）
         public DateTime PeerHostAgeAt = DateTime.MinValue;
         public uint BuHandle;                          // 按需升级的桥接连接句柄（0 = 未建）

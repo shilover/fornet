@@ -1027,23 +1027,19 @@ namespace ForNet
             }
         }
 
-        // 房主正常退出时广播告别； 成员正常退出时只告诉房主（对决转发机走了房主立刻换人，不等 2 秒超时）
+        // 正常退出时告诉房里每个人：房主走 = 大家换房主；成员走 = 房主立刻换对决转发机，别的成员换房主时不再等一个已经走了的人
         public void BroadcastBye()
         {
             if (!Enabled || MyPid <= 0) return;
             string bye = WireTag.P + "MPBYE\npid=" + MyPid + "\nepoch=" + Epoch + "\n";
-            if (!IsHost)
-            {
-                if (HostPid > 0 && HostPid != MyPid) SendControl(HostPid, bye);
-                return;
-            }
+            if (!IsHost && HostPid > 0 && HostPid != MyPid) SendControl(HostPid, bye);
             List<MpPeerState> list;
             lock (sync) list = new List<MpPeerState>(peers.Values);
             for (int i = 0; i < list.Count; i++)
             {
                 MpPeerState p = list[i];
-                if (p.Pid == MyPid) continue;
-                if (p.SendHandle != null) SendDirect(p, bye, false);
+                if (p.Pid == MyPid || p.IsAi || (!IsHost && p.Pid == HostPid)) continue;
+                if (p.SendHandle != null && !RelayOnly(p)) SendDirect(p, bye, false);      // 隐藏 IP 的只经房主转，不直接发
                 int relay = RelayOf(p);
                 if (relay != 0 && relay != p.Pid && relay != MyPid)
                 {
@@ -1240,6 +1236,7 @@ namespace ForNet
                     if (pid == oldHost || pid <= 0 || skipCands.Contains(pid) || aiPids.Contains(pid) || noHost.Contains(pid)) continue;
                     MpPeerState p = kv.Value;
                     if (p.IsAi) continue;     // 不把 AI 选成新房主
+                    if (p.ByeAt != DateTime.MinValue && (p.LastAnyRx - p.ByeAt).TotalSeconds <= 1.0) continue;     // 刚告别走了：不等他
                     double age = (now - p.LastAnyRx).TotalSeconds;
                     bool active = (p.LastAnyRx != DateTime.MinValue && age < HostLostAfter)
                                || (p.LastAnyRx == DateTime.MinValue && (now - p.BornAt).TotalSeconds < HostLostAfter);
@@ -1324,13 +1321,12 @@ namespace ForNet
             if (!d.TryGetValue("pid", out pv) || !int.TryParse(pv, out pid)) return;
             int sender = viaPid > 0 ? viaPid : SenderPid(from);
             if (sender == 0 || sender != pid) { LogBadClaim("bye pid=" + pid + " sender=" + sender); return; }
-            if (IsHost) { OnMemberBye(pid); return; }
-            if (pid != HostPid) return;
+            if (IsHost || pid != HostPid) { OnMemberBye(pid); return; }
             Log(L.T("多人网状：收到房主告别 ", "Mesh: received host bye ") + pid);
             MigrateHost("bye");
         }
 
-        // 房主收到成员告别：记下来；对决开着就马上重算转发机（现任走了立刻换）。名单照旧按超时清，不在这里删人
+        // 收到成员告别：记下来（换房主时不选他）；房主在对决开着时马上重算转发机（现任走了立刻换）。名单照旧按超时清，不在这里删人
         void OnMemberBye(int pid)
         {
             if (pid <= 0 || pid == MyPid) return;
