@@ -1150,7 +1150,7 @@ function RECENT.items(lb, items, page)
     for _, r in ipairs(rows) do
         local srcName = r.src == "bridge" and (NETUI.bridgeSvc() .. T("好友", " FRIEND")) or netModeName(r.src)
         local when = r.kind == "friend" and T("房间开放中", "HOSTING") or RECENT.ago(r.at)
-        local tail = r.target and (r.kind == "hist" and T("  [房间开放中 → 加入]", "  [HOSTING → JOIN]") or T("  [加入]", "  [JOIN]")) or ""
+        local tail = r.target and T("  [加入]", "  [JOIN]") or ""
         local target = r.target
         items[#items + 1] = { label = clipText(r.nick, 14) .. "  " .. srcName .. "  " .. when .. tail,
                               act = target and function() netuiCmd("join", "target=" .. target .. "\n") end or nil }
@@ -1159,7 +1159,7 @@ function RECENT.items(lb, items, page)
         items[#items + 1] = { label = T("桥接好友请前往：联机面板首页 → 桥接好友…", "BRIDGE FRIENDS HAVE THEIR OWN PAGE: MAIN PAGE -> BRIDGE FRIENDS..."), col = COL_LABEL }
     end
     local hide = lb.hide == "1"
-    items[#items + 1] = { label = T("隐身（不出现在他人的最近 / 好友列表中）：", "INVISIBLE (OTHERS WON'T SEE ME): ") .. (hide and T("开", "ON") or T("关", "OFF")),
+    items[#items + 1] = { label = T("隐身（不出现在他人列表中）：", "INVISIBLE TO OTHERS: ") .. (hide and T("开", "ON") or T("关", "OFF")),
                           act = function() netuiCmd("hide", "on=" .. (hide and "0" or "1") .. "\n") end }
     items[#items + 1] = { label = T("清除本地联机记录", "CLEAR LOCAL HISTORY"),
                           act = function() netuiCmd("clearhist"); netuiFlash(T("已清除", "CLEARED")) end }
@@ -1198,14 +1198,14 @@ function BFRIENDS.items(lb, items, page)
         items[#items + 1] = { label = T("连接方式：", "VIA: ") .. "< " .. NETUI.friendsName() .. " >", mode = true, act = function() NETUI.step(1) end }
     end
     local fname = NETUI.friendsName()
-    items[#items + 1] = { label = T("显示" .. (fname:match("^%w") and " " or "") .. fname .. "、向好友公开我的房间：", "SHOW " .. fname .. " / LET THEM SEE I'M HOSTING: ") .. (on and T("开", "ON") or T("关", "OFF")),
+    items[#items + 1] = { label = T("显示" .. (fname:match("^%w") and " " or "") .. fname .. "并公开房间：", "SHARE ROOMS WITH " .. fname .. ": ") .. (on and T("开", "ON") or T("关", "OFF")),
                           act = function()
                               local function sfGo() netuiCmd("bridgefriends", "on=" .. (on and "0" or "1") .. "\n") end
                               if on then sfGo() else consent().ask("bridge_friends", sfGo) end      -- 开之前确认（读好友列表、公开在开房）
                           end }
     local inSession = (lb.role or "none") ~= "none"
     if not on then
-        items[#items + 1] = { label = T("（开启上方选项后，方可读取好友列表并向好友公开房间）", "(TURN THIS ON TO READ YOUR FRIEND LIST AND LET FRIENDS SEE YOUR ROOM)") }
+        items[#items + 1] = { label = T("（开启后读取好友列表，并向好友公开房间）", "(READS YOUR FRIEND LIST AND SHOWS YOUR ROOM TO FRIENDS)") }
     elseif lb.hide == "1" then
         items[#items + 1] = { label = T("（隐身中：不读取好友列表，好友亦无法看到你；可在「最近同行的玩家」页关闭）", "(INVISIBLE IS ON: FRIEND LIST NOT READ, FRIENDS CAN'T SEE YOU; TURN IT OFF ON THE RECENT PAGE)"), col = COL_ORANGE }
     else
@@ -1245,7 +1245,7 @@ function BFRIENDS.items(lb, items, page)
         end
     end
     -- 11-15 用户："好友页里没必要再加一个（隐身），主面板上有最近的入口"：隐身开关只在"最近一起玩过的人"页，这里不再重复
-    items[#items + 1] = { label = T("（好友房间经桥接直连，不经过大厅服务器；服务器大厅中的房间请在大厅内查找）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE, NOT THE LOBBY SERVER; ROOMS ON THE LOBBY SERVER ARE LISTED THERE)") }
+    items[#items + 1] = { label = T("（好友房间经桥接直连；大厅房间请在房间列表查看）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE; LOBBY ROOMS ARE LISTED UNDER THE LOBBY SERVER)") }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("main") }
 end
 
