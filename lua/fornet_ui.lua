@@ -1163,7 +1163,7 @@ function RECENT.items(lb, items, page)
                           act = function() netuiCmd("hide", "on=" .. (hide and "0" or "1") .. "\n") end }
     items[#items + 1] = { label = T("清除本地联机记录", "CLEAR LOCAL HISTORY"),
                           act = function() netuiCmd("clearhist"); netuiFlash(T("已清除", "CLEARED")) end }
-    items[#items + 1] = { label = T("（仅存于本机，30 天后清除；点击条目可加入其房间）", "(LOCAL ONLY, AUTO-DELETED AFTER 30 DAYS; CLICK A ROW TO JOIN)") }
+    items[#items + 1] = { label = T("（仅存于本机，30 天后清除；点击条目加入房间）", "(LOCAL ONLY, AUTO-DELETED AFTER 30 DAYS; CLICK A ROW TO JOIN)") }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("main") }
 end
 
@@ -1245,7 +1245,7 @@ function BFRIENDS.items(lb, items, page)
         end
     end
     -- 11-15 用户："好友页里没必要再加一个（隐身），主面板上有最近的入口"：隐身开关只在"最近一起玩过的人"页，这里不再重复
-    items[#items + 1] = { label = T("（好友房间经桥接直连；大厅房间请在房间列表查看）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE; LOBBY ROOMS ARE LISTED UNDER THE LOBBY SERVER)") }
+    items[#items + 1] = { label = T("（好友房间经桥接直连；大厅房间在房间列表）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE; LOBBY ROOMS ARE LISTED UNDER THE LOBBY SERVER)") }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("main") }
 end
 
