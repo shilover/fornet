@@ -255,6 +255,7 @@ namespace ForNet
         public const int Limit = 12;           // 多人房间 3–6 人；11-15 用户要放到 12（"其他模式为啥不能设置更多，比如到 12 人"）
         public static volatile int Max;
         public static volatile bool Join;
+        public static volatile bool Rank;        // 这间多人房是排位房（大厅服务器按成员名单记）：session.txt 报 mprank=1，状态包带 rk=
         public static volatile bool JoinWatch;   // 这次加入是"观战"（从列表点观战 / 开着只观战点房间）：session.txt 报 mpwatch=1，对决模式里直接当"只看不上场"
         public const double Lost = 6.0;          // 主机：一位玩家这么多秒没包 = 走了，编号空出来
         // 新版 1v1（对决模式 duel）：房间 = 2 位选手 + 观众。11-15 用户（"3 个模式房间人数是一个配置"、"新版 1v1 的观战人数不要超过其他两个模式的上限，不要做特例"）：

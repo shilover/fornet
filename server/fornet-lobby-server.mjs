@@ -22,13 +22,15 @@
 // （多人房的第 16 段固定发 0（不走桥接，多人房一律直连）；第 17 段 = 多人房人数上限 mpMax，0 / 不发 = 1v1；第 18 段 = 当前人数 mpCur；第 19 段 = 标签 mpTag，如 m=elim;tm=0;st=idle）
 // ← 4N|REGOK|<房间号>|<你的公网地址>
 // 主机 → 4N|UNREG|<密钥>
-// 任何 → 4N|LIST ← 4N|ROOMS\n<房间号>\t<名字>\t<地图>\t<已满>\t<所在服务器>\t<排位 0/1>\t<称号>\t<能观战>\t<AI对打>\t<主机标记>\t<对局走桥接>\t<多人信息>\n…（最多 40 个；
+// 任何 → 4N|LIST ← 4N|ROOMS\n<房间号>\t<名字>\t<地图>\t<已满>\t<所在服务器>\t<排位 0/1/2>\t<称号>\t<能观战>\t<AI对打>\t<主机标记>\t<对局走桥接>\t<多人信息>\n…（最多 40 个；
+// 排位 1 = 两人排位房，2 = 多人排位房（房主 + 排队轮换；只认 1 的旧联机程序不会把它当两人房点进去）；
 // 所在服务器为空 = 就是这台，否则是别的服务器的 IP:端口，加入要去那台；排位开的房间排最前；第 12 列 = <cur>/<max>[;<tags>]，1v1 房为空）
 // 任何 → 4N|PING ← 4N|PONG|<你的公网地址>
 // 客机 → 4N|JOIN|<房间号>|<局域网地址>[|<客机 pid>|<客机平台账号 ID>] → 客机 4N|PEER|<房间号>|<会话号>|<主机公网>|<主机局域网>
 // → 主机 4N|PEER|<房间号>|<会话号>|<客机公网>|<客机局域网>
 // ← 出错 4N|ERR|<房间号>|nofound / full / ranked（排位房间，客机没带登记过的 pid）
 //                                           / needsteam（排位房间走桥接平台，客机没带平台账号 ID）/ oldhost（主机是旧版、没带平台账号 ID）
+//                                           / rankold|<最低版本>（多人排位房：版本低于服务器要求；REG 的房间号那段是 -）
 // 排位房间的 PEER 多第 7 段 = 对方的平台账号 ID
 // PEER 第 8 段 = 对方另一族的地址（IPv4 / IPv6，对方用 ALT 报过才有；第 7 段这时可以是空的）
 // 双栈：端点写法 IPv4 = a.b.c.d:端口、IPv6 = [地址]:端口（PONG / REGOK / PEER / 列表"所在服务器" / PUSHOK 都是）。
@@ -119,6 +121,7 @@ const BANS_FILE = arg('--bans', env('BANS') || '');
 const UPSTREAMS =process.argv.flatMap((a, i) => (a === '--upstream' && process.argv[i + 1] ? [process.argv[i + 1]] : []));
 
 const ROOM_TTL = 10_000;          // 主机 10 秒没心跳就删房间
+const MP_REHOST_TTL = 30_000;    // 多人房里还有别人时多留一会：房主断线后成员最久要 15 秒左右才接任（没心跳 6 秒后就不列了）
 const SESSION_TTL = 30_000;       // 会话 30 秒没包就删
 const MAX_ROOMS = 1000;
 const MAX_LIST = 40;
@@ -920,6 +923,9 @@ function onControl(f, from, text) {
             if (rk && !ranked) { send(`${WS}|ERR|-|noranked`, from); return; }
             if (rk && !ranked.known(pid)) { send(`${WS}|ERR|-|unknown`, from); return; }
             if (rk && banned(pid)) { send(`${WS}|ERR|-|banned`, from); return; }     // （0.34 只按 pid）
+            // 多人的排位房（房主 + 排队轮换）：版本低的开不了（两人排位房照旧由排位模块在开局时拒）
+            const rkMulti = rk && Number(clean(f[16], 8)) > 0, rkGate = rkMulti && ranked.gate ? ranked.gate(pid) : '';
+            if (rkGate) { send(`${WS}|ERR|-|rank${rkGate}`, from); return; }
             let id = byKey.get(key);
             let room = id && rooms.get(id);
             if (!room) {
@@ -952,6 +958,7 @@ function onControl(f, from, text) {
             room.noRelay = f[7] === '0';            // 主机在设置里没允许中转
             room.ranked = rk;                       // 排位排位房间
             room.pid = rk ? pid : '';
+            if (rkMulti) ranked.roster?.(id, pid, true);      // 房主也在这间房的排位名单里；换房主后新房主的 REG 会把它换过来
             room.bridgeRoom = f[15] === '1';         // 0.34 第 16 段 = 房主开了"对局走桥接平台"（排位 0.34 起也默认直连，不再隐含）
             // 第 16 段 = 2：直连失败时走桥接。客机照常打洞直连；客机也带了桥接 ID 时互相介绍，直连不通再经桥接连。
             // 客机没带桥接 ID 也能进（只走直连）。旧服务端不认 2 = 普通直连房；旧客户端只认列表第 11 列 = 1，看到 2 当普通房
@@ -972,7 +979,7 @@ function onControl(f, from, text) {
             const room = id ? rooms.get(id) : null;
             if (!room) return;
             // 房里还有成员才等 REHOST；房主一个人开的房直接删（不然列表里留 10 秒、点进去连的是走了的人）
-            const hasMembers = [...sessions.values()].some((x) => x.room === id);
+            const hasMembers = room.mpCur > 1 || [...sessions.values()].some((x) => x.room === id);
             if (!room.hosted && room.mpMax > 0 && hasMembers) {
                 room.hostDeadAt = Date.now();
                 room.seen = 0;     // 标记旧房主已注销：REHOST 立即可接管，期间靠 hostDeadAt 在 TTL 内保活
@@ -1002,7 +1009,7 @@ function onControl(f, from, text) {
                     break;
                 }
             }
-            if (!matchSid) { send(`${WS}|ERR|${id}|auth`, from); return; }
+            if (!matchSid && !room.sids?.has(oldSid)) { send(`${WS}|ERR|${id}|auth`, from); return; }
 
             if (room.key) byKey.delete(room.key);
             room.key = newKey;
@@ -1012,7 +1019,7 @@ function onControl(f, from, text) {
             delete room.hostDeadAt;
             room.seen = now;
 
-            sessions.delete(matchSid);
+            if (matchSid) sessions.delete(matchSid);
 
             for (const s of sessions.values()) {
                 if (s.room === id && s.b !== from) s.a = from;
@@ -1044,7 +1051,7 @@ function onControl(f, from, text) {
             const all = own.concat([...remote.values()].sort(order));
             const list = (wanted ? all.filter((r) => r.id === wanted) : all).slice(0, MAX_LIST);
             // 第 8 列 = 能观战（主机认观战、这台开了中转、是这台自己的房间）； 第 11 列 2 = 直连失败时走桥接； 第 12 列 = 多人信息
-            send(`${WS}|ROOMS\n` + list.map((r) => `${r.id}\t${showName(r.name)}\t${r.map}\t${r.full ? 1 : 0}\t${r.home}\t${r.ranked ? 1 : 0}\t${r.title || ''}\t${r.watch && (RELAY_WATCH || r.hosted) && !r.home ? 1 : 0}\t${r.aiFight ? 1 : 0}\t${r.bh || ''}\t${r.bridgeRoom ? 1 : r.bridgeFallback ? 2 : 0}\t${mpInfo(r)}`).join('\n'), from);     // 0.34 第 11 列 = 对局走桥接平台
+            send(`${WS}|ROOMS\n` + list.map((r) => `${r.id}\t${showName(r.name)}\t${r.map}\t${r.full ? 1 : 0}\t${r.home}\t${r.ranked ? (r.mpMax > 0 ? 2 : 1) : 0}\t${r.title || ''}\t${r.watch && (RELAY_WATCH || r.hosted) && !r.home ? 1 : 0}\t${r.aiFight ? 1 : 0}\t${r.bh || ''}\t${r.bridgeRoom ? 1 : r.bridgeFallback ? 2 : 0}\t${mpInfo(r)}`).join('\n'), from);     // 0.34 第 11 列 = 对局走桥接平台
             return;
         }
         case 'WATCH': {
@@ -1119,8 +1126,12 @@ function onControl(f, from, text) {
                 room.reserve = null;
                 room.full = false;
             }
-            if (room.ranked && !(ranked && ranked.known(cpid) && cpid !== room.pid)) { send(`${WS}|ERR|${id}|ranked`, from); return; }
+            // 多人排位房：掉线的旧房主还能拿同一个账号回来（room.pid 可能还没换成新房主），所以不查"和房主同号"；自己打自己由排位模块拒
+            const rkMulti = room.ranked && room.mpMax > 0;
+            if (room.ranked && !(ranked && ranked.known(cpid) && (rkMulti || cpid !== room.pid))) { send(`${WS}|ERR|${id}|ranked`, from); return; }
             if (room.ranked && banned(cpid)) { send(`${WS}|ERR|${id}|banned`, from); return; }     // （0.34 只按 pid）
+            const rkGate = rkMulti && ranked.gate ? ranked.gate(cpid) : '';
+            if (rkGate) { send(`${WS}|ERR|${id}|rank${rkGate}`, from); return; }
             // 0.34 对局走桥接平台的房：客机也要带平台账号 ID（没带 = 没开桥接平台 / 没开"对局走桥接平台"）；不是桥接平台房就不管客机带没带（不介绍、不记）
             if (room.bridgeRoom && !cbridge) { send(`${WS}|ERR|${id}|needsteam`, from); return; }
             if (!room.bridgeRoom && !room.bridgeFallback) cbridge = '';
@@ -1132,11 +1143,16 @@ function onControl(f, from, text) {
                 s = { sid: newId(10), room: id, a: room.host, b: from, relay: false, seen: now, rate: {} };
                 room.hadPeer = true;
                 sessions.set(s.sid, s);
+                if (room.mpMax > 0) {      // 成员直连后就不再给服务器发包，会话 30 秒就删：另记一份发过的会话号，换房主时还认得出是这间房的人
+                    (room.sids ??= new Set()).add(s.sid);
+                    if (room.sids.size > 64) room.sids.delete(room.sids.values().next().value);
+                }
                 log(`[join] ${ip16(from)} → 房间 ${id}（主机 ${ip16(room.host)}），会话 ${s.sid}`);
             }
             s.bLocal = clean(f[3], 32);
             s.seen = now;
-            if (room.ranked) ranked.session(s.sid, room.pid, cpid);
+            if (rkMulti) ranked.roster?.(id, cpid, false);      // 选手可能都不是房主：对局按房间号 + 成员名单认，不按两两会话
+            else if (room.ranked) ranked.session(s.sid, room.pid, cpid);
             s.bBridge = cbridge;
             // 第 7 段 = 对方的平台账号 ID（排位房间才有；旧版联机程序只看前 6 段）
             // 0.34 评审：主机的平台账号 ID只给自己也报了平台账号 ID的客机，同一来源 IP 对同一房间 30 秒一次（外人拿 LIST 扫桥接平台房批量收割主机平台账号 ID的成本）
@@ -1585,7 +1601,7 @@ function onMessage(buf, rinfo, rs) {
 
 setInterval(() => {
     const now = Date.now();
-    for (const r of rooms.values()) if (!r.hosted && now - Math.max(r.seen, r.hostDeadAt || 0) > ROOM_TTL) dropRoom(r.id, '心跳超时');
+    for (const r of rooms.values()) if (!r.hosted && now - Math.max(r.seen, r.hostDeadAt || 0) > (r.mpMax > 0 && r.mpCur > 1 ? MP_REHOST_TTL : ROOM_TTL)) dropRoom(r.id, '心跳超时');
     for (const s of sessions.values()) {
         if (now - s.seen > SESSION_TTL) {
             sessions.delete(s.sid);

@@ -33,7 +33,7 @@ namespace ForNet
         string ExportKey();
         bool ImportKey(string k, out string why);
         string TitleOf(string pid);
-        void WriteLobby(StringBuilder sb, bool active);
+        void WriteLobby(StringBuilder sb, bool active, bool view);     // active = 正在排位（rk=1，规则固定）；view = 只是在看 / 准备开排位房：同样写积分这些，rk 仍是 0、另写 rkv=1
         void Close();
     }
 
@@ -63,7 +63,7 @@ namespace ForNet
         public string ExportKey() { return ""; }
         public bool ImportKey(string k, out string why) { why = "no ranked"; return false; }
         public string TitleOf(string pid) { return ""; }
-        public void WriteLobby(StringBuilder sb, bool active) { sb.Append("rk=0\n"); }
+        public void WriteLobby(StringBuilder sb, bool active, bool view) { sb.Append("rk=0\n"); }
         public void Close() { }
     }
 
@@ -103,6 +103,7 @@ namespace ForNet
                 { "sid", rl != null ? rl.Sid ?? "" : "" }, { "lmt", s != null ? s.LocalMt ?? "" : "" }, { "pmt", rl != null ? rl.PeerMt ?? "" : "" },
                 { "prk", rl != null ? rl.PeerRk ?? "" : "" }, { "pquit", rl != null ? rl.PeerQuit ?? "" : "" }, { "lquit", s != null ? s.LocalQuit ?? "" : "" },
                 { "lrkd", s != null ? s.LocalRkd ?? "" : "" }, { "lrfp", s != null ? s.LocalRfp ?? "" : "" },
+                { "rid", rl != null ? rl.RoomId ?? "" : "" }, { "mprk", s != null && MpCfg.Rank && (s.MpJoin || (s.Role == "host" && MpCfg.Max >= 2)) ? "1" : "0" },     // 多人排位房：房间号 = 对局的会话号
             };
             Ext.Cmd(Name, d);
             var n = R("_logn");
@@ -127,11 +128,12 @@ namespace ForNet
             return t;
         }
         static readonly string[] Keys = { "rkpid", "rkrules", "rkme", "rkvoid", "rkminver", "rkold", "rkerr", "rknote", "rkres", "rktop", "rkn" };
-        public void WriteLobby(StringBuilder sb, bool active)
+        public void WriteLobby(StringBuilder sb, bool active, bool view)
         {
             Action<string, string> raw = (k, v) => sb.Append(k).Append('=').Append((v ?? "").Replace("\r", " ").Replace("\n", " ")).Append('\n');
             raw("rk", active ? "1" : "0");
-            if (!active) return;
+            if (!active && !view) return;
+            if (view) raw("rkv", "1");
             foreach (var k in Keys) raw(k, R("_" + k));
             int n; int.TryParse(R("_rkn"), out n);
             for (int i = 1; i <= n && i <= 10; i++) { raw("rkt" + i, R("_rkt" + i)); raw("rkw" + i, R("_rkw" + i)); }

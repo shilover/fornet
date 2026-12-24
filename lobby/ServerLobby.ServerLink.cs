@@ -81,6 +81,7 @@ namespace ForNet
         static long BuNowMs() { return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond; }
         // 排位：排位房间（主机 REG 第 8、9 段 / 客机 JOIN 第 4 段带上自己的 pid）。null = 普通服务器大厅
         public string RankPid { get; set; }
+        public string RankOffer;            // 加入时还不知道对方是不是排位房：服务器回 ranked 就用这个编号再加入一次（null = 账号不能用 / 没同意）
         // 对方状态包里的 rk=（对方 pid）、mt=（主机的对局状态，客机看这个）、quit=（客机弃权的局号，主机看这个）
         public string PeerRk { get; private set; }
         public string PeerMt { get; private set; }
@@ -1185,6 +1186,12 @@ namespace ForNet
                         }
                         break;
                     }
+                    if (why == "ranked" && isMpJoin && RankPid == null && !string.IsNullOrEmpty(RankOffer))
+                    {
+                        RankPid = RankOffer; MpCfg.Rank = true; MpTag = Session.BuildMpTag("ranked", "0", "idle", null); lastJoin = DateTime.MinValue; error = "";
+                        NetLog.W("这是排位房间：带上排位编号重新加入");
+                        break;
+                    }
                     error = why == "pidpolicy" ? L.T("等待房主更新编号策略，请稍后重试", "Waiting for the host's new player ID policy; retry shortly")
                           : why == "pidexhausted" ? L.T("本轮房间编号已耗尽，请重建房间", "Room player IDs exhausted; recreate the room")
                           : why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
@@ -1192,11 +1199,13 @@ namespace ForNet
                           : why == "inmatch" ? L.T("对局进行中，这局打完再进", "Match in progress, join after it ends")
                           // 排位房间
                           : why == "noranked" ? L.T("这台大厅服务器没开" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")
-                          : why == "unknown" ? L.T("排位账号还没登记上，稍等几秒", "Ranked account not registered yet, wait a few seconds")
-                          : why == "ranked" ? L.T("这是" + GameInfo.RankedLongZh + "房间：用\"" + GameInfo.RankedZh + "\"方式加入", "This is a ranked room: join it from Ranked")
+                          : why == "rankold" ? string.Format(L.T("为保护平衡性，这台服务器的{0}最少要 v{1}（你现在是 v{2}）", "For balance, ranked on this server needs v{1} or newer (you have v{2})"), GameInfo.RankedZh, f.Length > 4 ? f[4] : "?", Proto.App)
+                          : why == "unknown" || why == "rankunknown" ? L.T("排位账号还没登记上，稍等几秒", "Ranked account not registered yet, wait a few seconds")
+                          : why == "ranked" ? (isMpJoin ? L.T("这是" + GameInfo.RankedLongZh + "房间：先同意排位条款、等账号登记好再进", "This is a ranked room: accept the ranked terms and wait for your account to register first")
+                                               : L.T("这是" + GameInfo.RankedLongZh + "房间：用\"" + GameInfo.RankedZh + "\"方式加入", "This is a ranked room: join it from Ranked"))
                           : why == "banned" ? L.T("你被这台大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
                           : L.T("大厅服务器报错：", "Lobby server error: ") + why;
-                    if ((why == "inmatch" || why == "pidexhausted") && DeniedMsg == null) { DeniedMsg = error; log(error); }
+                    if ((why == "inmatch" || why == "pidexhausted" || why == "rankold" || (why == "ranked" && isMpJoin)) && DeniedMsg == null) { DeniedMsg = error; log(error); }
                     break;
                 case "RELAYOK":
                     if (f.Length > 2 && f[2] == sid && !relayOk)

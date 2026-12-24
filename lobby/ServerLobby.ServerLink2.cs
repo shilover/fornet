@@ -133,7 +133,8 @@ namespace ForNet
                     lastJoin = now;
                     if (!joinLogged) { joinLogged = true; joinAt = now; NetLog.W("发多人加入请求（JOIN）：房间 " + roomId + "，本机内网 " + NetLog.Ip(LobbyServer.LocalAddr(LocalPort)) + "，第 " + attempt + " 次"); }
                     string brMp = FallbackRoom && FallbackMyId != 0 ? FallbackMyId.ToString() : "";     // 多人房直连失败走桥接：第 6 段 = 自己的桥接 ID
-                    Raw(WireTag.S + "|JOIN|" + roomId + "|" + LobbyServer.LocalAddr(LocalPort) + (brMp != "" ? "||" + brMp : ""), server);
+                    Raw(WireTag.S + "|JOIN|" + roomId + "|" + LobbyServer.LocalAddr(LocalPort)
+                        + (RankPid != null || brMp != "" ? "|" + (RankPid ?? "") : "") + (brMp != "" ? "|" + brMp : ""), server);     // 第 5 段 = 排位编号（排位房才带）
                 }
                 if (MpAlwaysBridge)
                 {
