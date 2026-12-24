@@ -131,7 +131,7 @@ namespace ForNet
                 Raw(WireTag.S + "|JOIN|" + roomId + "||" + (Ranked ? RankPid : "") + "|" + Bridge.MyId);
             }
             if ((now - startedAt).TotalSeconds > QuietAfter && (now - lastFromServer).TotalSeconds > QuietAfter && (host || sid == null))
-                error = L.T("大厅服务器没回应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
+                error = L.T("大厅服务器无响应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
             return link != null ? link.Pump() : 0;
         }
 
@@ -164,21 +164,21 @@ namespace ForNet
                         error = "";
                         break;
                     case "PEER":     // PEER|房间号|会话号|对方公网|对方局域网|对方平台账号 ID
-                        if (f.Length < 7) { error = L.T("大厅服务器是旧版，不支持\"对局走桥接\"", "The lobby server is too old for bridge rooms"); break; }
+                        if (f.Length < 7) { error = L.T("大厅服务器版本过低，不支持\"对局走桥接\"", "The lobby server is too old for bridge rooms"); break; }
                         ulong id;
                         if (!ulong.TryParse(f[6], out id) || id == 0) break;
                         OnPeer(f[3], id);
                         break;
                     case "ERR":
                         var why = f.Length > 3 ? f[3] : "";
-                        error = why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
+                        error = why == "nofound" ? L.T("大厅中不存在此房间（" + roomId + "）", "No such room on the lobby server (" + roomId + ")")
                               : why == "full" ? L.T("房间已满", "The room is full")
-                              : why == "noranked" ? L.T("这台大厅服务器没开" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")
-                              : why == "unknown" ? L.T("排位账号还没登记上，稍等几秒", "Ranked account not registered yet, wait a few seconds")
+                              : why == "noranked" ? L.T("此大厅服务器未开启" + GameInfo.RankedLongZh, "This lobby server has no ranked mode")
+                              : why == "unknown" ? L.T("排位账号登记中，请稍候", "Ranked account not registered yet, wait a few seconds")
                               : why == "ranked" ? L.T("这是" + GameInfo.RankedLongZh + "房间：用\"" + GameInfo.RankedZh + "\"方式加入", "This is a ranked room: join it from Ranked")
-                              : why == "needsteam" ? L.T("这间房的对局走桥接：你这边的桥接没连上", "This room plays over bridge: your bridge is not connected")
-                              : why == "oldhost" ? L.T("房主的联机程序是旧版（不走桥接），请对方更新", "The host has an old version (no bridge); ask them to update")
-                              : why == "banned" ? L.T("你被这台大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
+                              : why == "needsteam" ? L.T("此房间经桥接对局，本机桥接未连接", "This room plays over bridge: your bridge is not connected")
+                              : why == "oldhost" ? L.T("房主版本过低，不支持桥接，请提醒对方更新", "The host has an old version (no bridge); ask them to update")
+                              : why == "banned" ? L.T("你已被此大厅服务器禁止参加" + GameInfo.RankedZh, "You are banned from ranked play on this lobby server")
                               : L.T("大厅服务器报错：", "Lobby server error: ") + why;
                         break;
                 }

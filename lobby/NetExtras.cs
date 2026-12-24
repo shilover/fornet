@@ -503,8 +503,8 @@ namespace ForNet
                 try
                 {
                     var local = Addr.PrimaryLocal();
-                    if (local == null) throw new Exception(L.T("没找到有网关的网卡", "no adapter with a gateway"));
-                    if (!Nat.Available()) throw new Exception(L.T("路由器没开 UPnP（或 Windows 的网络发现关了）", "the router has UPnP off (or Windows network discovery is off)"));
+                    if (local == null) throw new Exception(L.T("未找到可用网卡", "no adapter with a gateway"));
+                    if (!Nat.Available()) throw new Exception(L.T("路由器未开启 UPnP（或 Windows 网络发现已关闭）", "the router has UPnP off (or Windows network discovery is off)"));
                     Nat.Remove(port);
                     string ext = Nat.Add(port, local.ToString());
                     mapped = port;

@@ -24,7 +24,7 @@ namespace ForNet
         public const int StNone = 0, StConnecting = 1, StFindingRoute = 2, StConnected = 3, StClosedByPeer = 4, StProblem = 5;
 
         public static bool Ready { get; private set; }
-        public static string Error = L.T("游戏里的桥接没连上", "Bridge in the game is not connected");
+        public static string Error = L.T("游戏内桥接未连接", "Bridge in the game is not connected");
         public static ulong MyId { get; private set; }
         public static string MyName = "";
         public static bool LobbyOk { get; private set; }     // 桥有大厅接口（hello 的 lobby=1）
@@ -149,11 +149,11 @@ namespace ForNet
                 reader = Safe.Thread("bridge", ReadLoop);
                 reader.Start();
                 var h = Request('H', null, 'h', 1500);
-                if (h == null) { Drop(L.T("桥接没回话", "Bridge did not answer")); continue; }
+                if (h == null) { Drop(L.T("桥接无响应", "Bridge did not answer")); continue; }
                 Hello(h);
                 return true;
             }
-            Error = L.T("游戏里没有桥接（扩展包的桥接 DLL 没载入，或游戏没开）", "No bridge in the game (bridge DLL not loaded, or the game is not running)");
+            Error = L.T("未找到游戏内桥接（桥接扩展包未载入，或游戏未运行）", "No bridge in the game (bridge DLL not loaded, or the game is not running)");
             return false;
         }
 
@@ -166,7 +166,7 @@ namespace ForNet
             if (!d.TryGetValue("v", out v) || !int.TryParse(v, out ver) || ver != Proto)
             {
                 Ready = false;
-                Error = L.T("桥接版本不对（游戏里的桥接 DLL 和联机程序不是同一版）", "Bridge version mismatch (bridge DLL vs lobby)");
+                Error = L.T("桥接版本不符（桥接扩展包与联机程序版本不一致）", "Bridge version mismatch (bridge DLL vs lobby)");
                 return;
             }
             ulong id;
@@ -174,7 +174,7 @@ namespace ForNet
             MyName = d.TryGetValue("name", out v) ? v : "";
             LobbyOk = d.TryGetValue("lobby", out v) && v == "1";     // 桥拿到了大厅接口
             Ready = d.TryGetValue("ready", out v) && v == "1" && MyId != 0;
-            Error = Ready ? "" : L.T("游戏里的桥接还没就绪：", "Bridge in the game is not ready: ") + (d.TryGetValue("err", out v) ? v : "");
+            Error = Ready ? "" : L.T("游戏内桥接尚未就绪：", "Bridge in the game is not ready: ") + (d.TryGetValue("err", out v) ? v : "");
             if (Ready) Send('R', new[] { (byte)(presenceOk ? 1 : 0) });     // 0.34 告诉桥：能不能写富状态 / 回好友列表
         }
 
@@ -224,7 +224,7 @@ namespace ForNet
                 }
             }
             catch (Exception) { }
-            if (pipe == p) Drop(L.T("桥接断开了（游戏关了？）", "Bridge disconnected (game closed?)"));
+            if (pipe == p) Drop(L.T("桥接已断开（游戏可能已关闭）", "Bridge disconnected (game closed?)"));
         }
 
         static bool ReadExact(Stream s, byte[] b, int n)
@@ -280,7 +280,7 @@ namespace ForNet
             Buffer.BlockCopy(BitConverter.GetBytes(n), 0, f, 1, 4);
             if (n > 0) Buffer.BlockCopy(payload, 0, f, 5, n);
             try { lock (wlock) { p.Write(f, 0, f.Length); p.Flush(); } return true; }
-            catch (Exception) { Drop(L.T("桥接写不进去", "Can't write to the bridge")); return false; }
+            catch (Exception) { Drop(L.T("桥接写入失败", "Can't write to the bridge")); return false; }
         }
 
         // 一问一答（同一种回话同时只等一个；命令都在会话线程 / 界面线程上发，量很小）

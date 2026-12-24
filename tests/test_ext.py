@@ -136,7 +136,7 @@ labels = [items[i].label for i in range(1, len(items) + 1)]
 check(any("示例扩展" in s and "启用" in s for s in labels), "已加载的扩展页列出 hello 启用")
 check(any("broken" in s for s in labels) and any("boom" in s for s in labels), "失败的包显示原因")
 check(not any(key in s or "共享" in s for s in labels), "总页不列同意文案（只给入口）")
-check(any("打开插件页" in s and "同意项 1（已同意 1）" in s for s in labels), "总页每包一行入口 + 同意项个数", [l for l in labels if "打开插件页" in l][:3])
+check(any("插件详情" in s and "同意项 1（已同意 1）" in s for s in labels), "总页每包一行入口 + 同意项个数", [l for l in labels if "插件详情" in l][:3])
 # 插件页 ext:hello：同意项完整文案 / 状态 / 撤回；停用开关在这里
 items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:hello"}), items, page)
@@ -153,14 +153,14 @@ check(any("hello：停用（重启游戏生效）" in s for s in [state.logs[i] 
 items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:hello"}), items, page)
 labels = [items[i].label for i in range(1, len(items) + 1)]
-check(any(s.startswith("已停用，") for s in labels) and any("重启游戏后才生效" in s for s in labels) and "知道了" in labels, "插件页顶上弹出提示 + 知道了", labels[:6])
+check(any(s.startswith("已停用，") for s in labels) and any("重启游戏后生效" in s for s in labels) and "确定" in labels, "插件页顶上弹出提示 + 知道了", labels[:6])
 check(any("重启游戏后停用" in s for s in labels), "状态写明重启后停用")
-ok = [items[i] for i in range(1, len(items) + 1) if items[i].label == "知道了"][0]
+ok = [items[i] for i in range(1, len(items) + 1) if items[i].label == "确定"][0]
 ok.act()
 items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:hello"}), items, page)
 labels = [items[i].label for i in range(1, len(items) + 1)]
-check("知道了" not in labels, "点知道了提示收起")
+check("确定" not in labels, "点知道了提示收起")
 # 11-15：有条款的包按钮是"同意并启用（重启生效）"（11-19 起文字压短）
 en = [items[i] for i in range(1, len(items) + 1) if items[i].label and items[i].label.endswith("启用（重启生效）")]
 check(len(en) == 1, "停用后按钮变成启用（重启生效）")
@@ -201,7 +201,7 @@ state.CONSENT.pending = lua.table_from({"key": "owned"})
 items = lua.table()
 EXT.pageItems(lua.table_from({"_page": "ext:ownr"}), items, page)
 labels = [items[i].label for i in range(1, len(items) + 1)]
-check(any("要继续刚才的操作" in s for s in labels) and any("归 ownr 的文案" in s for s in labels) and any(s == "同意并继续" for s in labels), "插件页显示待同意项的文案和同意并继续", labels[:6])
+check(any("继续操作前" in s for s in labels) and any("归 ownr 的文案" in s for s in labels) and any(s == "同意并继续" for s in labels), "插件页显示待同意项的文案和同意并继续", labels[:6])
 state.CONSENT.pending = None
 # 扩展自己的页
 items = lua.table()

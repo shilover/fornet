@@ -53,7 +53,7 @@ namespace ForNet
                     + "|" + Ident.MyRoomHash + (isMpHost ? mpExtra : fb != null ? "|2" : ""), server);
                 if (pick.Answered && pick.Other != null && !string.IsNullOrEmpty(roomId)) Raw(WireTag.S + "|ALT|h|" + key, pick.Other);     // 另一族也报到（客机那一族和我不一样时服务器介绍这个）     // 第 11 段 = 主机桥接 ID、第 16 段 = 2（直连失败时走桥接）；桥接监听没开就不带； 多人房第 16 段固定 0（一律直连）、17–19 段 = 上限 / 人数 / 标签     // 第 12 段 = 认观战（排位房间服务器不给看），第 13 段 = 人数上限； 第 15 段 = 主机标记
                 if (lastFromServer == DateTime.MinValue ? (now - attemptAt).TotalSeconds > 5 : ServerQuiet)
-                    error = L.T("大厅服务器没回应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
+                    error = L.T("大厅服务器无响应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
             }
             if (isMpHost)
             {
@@ -156,7 +156,7 @@ namespace ForNet
                 if ((now - attemptAt).TotalSeconds < TryWindow) return;
                 if (sid == null)
                 {
-                    if (error.Length == 0 || ServerQuiet) error = L.T("大厅服务器没回应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
+                    if (error.Length == 0 || ServerQuiet) error = L.T("大厅服务器无响应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
                     attemptAt = now;
                     return;
                 }
@@ -173,7 +173,7 @@ namespace ForNet
                 if (myPid <= 0)
                 {
                     if (TryMpBridgeFallback(now)) return;     // 房主允许直连失败时走桥接
-                    if (!FallbackRoom) error = L.T("直连不通（对局不经服务器中转）：房主可在房间设置里把\"对局走桥接\"设成直连失败时走桥接，或转发端口 / 用局域网", "Direct failed (no match relay): the host can set \"play over bridge\" in room settings, or forward the host's port / use LAN");
+                    if (!FallbackRoom) error = L.T("直连失败（对局不经服务器中转）：房主可将\"对局走桥接\"设为直连优先，或转发端口 / 使用局域网", "Direct failed (no match relay): the host can set \"play over bridge\" in room settings, or forward the host's port / use LAN");
                     if (error.Length > 0) noRelay = true;     // 提示留着（下一轮 PEER 不清），直到真的进了房
                     log(L.T("多人直连 " + Tries + " 次都没通，重新加入再试", "Direct failed " + Tries + " times, joining again"));
                     Restart(now);
@@ -231,7 +231,7 @@ namespace ForNet
             if (sid == null)
             {
                 // 连服务器都没回：没法中转，一直重试 JOIN
-                if (error.Length == 0 || ServerQuiet) error = L.T("大厅服务器没回应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
+                if (error.Length == 0 || ServerQuiet) error = L.T("大厅服务器无响应：", "The lobby server is not answering: ") + LobbyServer.Show(ServerName, server);
                 attemptAt = now;
                 return;
             }
@@ -252,7 +252,7 @@ namespace ForNet
                 // 0.34（最终方案 3）：对局不再经服务器中转。直连不通 = 告诉玩家另两条路：房间设置"对局走 " + Bridge.Svc（需桥接平台）、主机转发端口 / 局域网
                 noRelay = true;
                 noRelayWhy = "0.34 对局不中转";
-                if (!FallbackRoom) error = L.T("直连不通（对局不经服务器中转）：主机可在房间设置里把\"对局走桥接\"设成直连失败时走桥接，或转发端口 / 用局域网", "Direct failed (no match relay): the host can set \"play over bridge\" in room settings, or forward the host's port / use LAN");
+                if (!FallbackRoom) error = L.T("直连失败（对局不经服务器中转）：房主可将\"对局走桥接\"设为直连优先，或转发端口 / 使用局域网", "Direct failed (no match relay): the host can set \"play over bridge\" in room settings, or forward the host's port / use LAN");
                 log(L.T("直连 " + Tries + " 次都没通，对局不中转，重新加入再试", "Direct failed " + Tries + " times, no match relay; joining again"));
                 NetLog.W("直连 " + Tries + " 次都没通，0.34 对局不中转，重新加入再试");
                 Restart(now);
@@ -332,18 +332,18 @@ namespace ForNet
             if (host || !isMpJoin || !FallbackRoom || mesh == null) return false;
             if (FallbackMyId == 0)
             {
-                error = L.T("直连不通。房主允许直连失败时走桥接，但你这边没启用桥接扩展包或没同意桥接（系统设置 → 已加载的扩展）",
+                error = L.T("直连失败。房主允许转用桥接，但本机未启用桥接扩展包或未同意条款（系统设置 → 已加载的扩展）",
                             "Direct failed. The host allows the bridge, but you have not enabled the bridge extension or agreed to it (System settings -> Extensions)");
                 return false;
             }
             if (fbPeer == 0)
             {
-                error = L.T("直连不通，大厅服务器没给房主的桥接 ID（服务器是旧版，或房主的桥接没开）", "Direct failed; the lobby server gave no bridge ID for the host (old server, or the host's bridge is off)");
+                error = L.T("直连失败，未取得房主的桥接 ID（服务器版本过低，或房主未开启桥接）", "Direct failed; the lobby server gave no bridge ID for the host (old server, or the host's bridge is off)");
                 return false;
             }
-            if (!Bridge.Init()) { error = L.T("直连不通，桥接也用不了：", "Direct failed and the bridge is unavailable: ") + Bridge.Error; return false; }
+            if (!Bridge.Init()) { error = L.T("直连失败，桥接亦不可用：", "Direct failed and the bridge is unavailable: ") + Bridge.Error; return false; }
             uint h = mesh.ConnectJoinBridge(fbPeer, FallbackHostPid);
-            if (h == 0) { error = L.T("直连不通，桥接也没连上", "Direct failed and the bridge did not connect"); NetLog.W("客机：桥接连接没建起来"); return false; }
+            if (h == 0) { error = L.T("直连失败，桥接亦未连接", "Direct failed and the bridge did not connect"); NetLog.W("客机：桥接连接没建起来"); return false; }
             mpFbH = h;
             mpFbAt = now;
             mpFbHelloAt = DateTime.MinValue;
@@ -378,7 +378,7 @@ namespace ForNet
             {
                 mpFbLostLogged = true;     // 之后照普通掉线处理（会话那边按收包超时判）；mpFbH 留着，免得又往房主打洞、被当成新人再分一个编号
                 NetLog.W("客机：连房主的桥接断了（已在房里，编号 " + myPid + "）");
-                if (MpAlwaysBridge) error = L.T("房主桥接已断开：请重新加入；房主离开后需要重开房间", "Host bridge disconnected: rejoin; if the host left, create a new room");
+                if (MpAlwaysBridge) error = L.T("房主桥接已断开：请重新加入，若房主已离开则需重建房间", "Host bridge disconnected: rejoin; if the host left, create a new room");
             }
         }
         void CloseMpFb()
@@ -395,16 +395,16 @@ namespace ForNet
             if (host || !FallbackRoom) return false;
             if (FallbackMyId == 0)
             {
-                error = L.T("直连不通。主机允许直连失败时走桥接，但你这边没启用桥接扩展包或没同意桥接（系统设置 → 已加载的扩展）",
+                error = L.T("直连失败。房主允许转用桥接，但本机未启用桥接扩展包或未同意条款（系统设置 → 已加载的扩展）",
                             "Direct failed. The host allows the bridge, but you have not enabled the bridge extension or agreed to it (System settings -> Extensions)");
                 return false;
             }
             if (fbPeer == 0)
             {
-                error = L.T("直连不通，大厅服务器没给主机的桥接 ID（服务器是旧版，或主机的桥接没开）", "Direct failed; the lobby server gave no bridge ID for the host (old server, or the host's bridge is off)");
+                error = L.T("直连失败，未取得房主的桥接 ID（服务器版本过低，或房主未开启桥接）", "Direct failed; the lobby server gave no bridge ID for the host (old server, or the host's bridge is off)");
                 return false;
             }
-            if (!Bridge.Init()) { error = L.T("直连不通，桥接也用不了：", "Direct failed and the bridge is unavailable: ") + Bridge.Error; return false; }
+            if (!Bridge.Init()) { error = L.T("直连失败，桥接亦不可用：", "Direct failed and the bridge is unavailable: ") + Bridge.Error; return false; }
             try
             {
                 var f0 = new BridgeLink(fbPeer, outq);
@@ -421,7 +421,7 @@ namespace ForNet
             }
             catch (Exception ex)
             {
-                error = L.T("直连不通，桥接也没连上：", "Direct failed and the bridge did not connect: ") + ex.Message;
+                error = L.T("直连失败，桥接亦未连接：", "Direct failed and the bridge did not connect: ") + ex.Message;
                 NetLog.W("客机：桥接连接失败：" + ex.Message);
                 return false;
             }

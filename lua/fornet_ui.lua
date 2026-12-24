@@ -42,10 +42,10 @@ local NETUI_AUTO_TRIES = 3
 -- 发出后要等联机程序回话的命令（copy / show / refresh 不等：copy 自己闪提示，另两个面板上看不出变化）
 NETUI.BUSY_SEC = 5.0
 NETUI.BUSY = {
-    host = { "正在创建房间", "CREATING THE ROOM" }, ai = { "正在开始 AI 对战", "STARTING THE AI BATTLE" },
+    host = { "正在创建房间", "CREATING THE ROOM" }, ai = { "正在开启 AI 对战", "STARTING THE AI BATTLE" },
     join = { "正在加入", "JOINING" }, stop = { "正在断开", "DISCONNECTING" }, mode = { "正在切换连接方式", "SWITCHING" },
-    spectate = { "正在进入观战", "JOINING AS SPECTATOR" }, rotate = { "正在换人", "ROTATING" }, tospec = { "正在下场", "STEPPING DOWN" },
-    hostdown = { "正在下场", "STEPPING DOWN" }, hostup = { "正在回来", "COMING BACK" },
+    spectate = { "正在进入观战", "JOINING AS SPECTATOR" }, rotate = { "正在轮换选手", "ROTATING" }, tospec = { "正在退场", "STEPPING DOWN" },
+    hostdown = { "正在退场", "STEPPING DOWN" }, hostup = { "正在重新上场", "COMING BACK" },
 }
 -- 11-18 用户："调 AI 难度每次等好久、有时失败"：ailevel / aiload 只是写设置，联机程序立即生效，
 -- 不走"正在保存 + 等 ack 5 秒"那一套（等不到就报失败）；去掉这两个的忙状态
@@ -82,7 +82,7 @@ NETUI.TABS = { "server", "lan", "friends", "ai" }     -- 11-15 friends = 桥接�
 -- 排位等由 U.addMode 加进来（game_ranked.lua）
 local MODE_NAME = { bridge = { "{SVC}好友", "{SVC} FRIENDS" }, server = { "服务器大厅", "LOBBY SERVER" }, ai = { "本地 AI", "LOCAL AI" }, lan = { "局域网", "LAN" } }
 local VIA_SERVER = { server = true }
-local NOROOMS = { bridge = { "（没有好友在开房）", "(NO FRIEND IS HOSTING)" }, server = { "（大厅里没有房间）", "(NO ROOMS ON THE SERVER)" } }
+local NOROOMS = { bridge = { "（暂无好友的房间）", "(NO FRIEND IS HOSTING)" }, server = { "（大厅暂无房间）", "(NO ROOMS ON THE SERVER)" } }
 local GUI_TAB = { friends = { "{SVC}好友", "{SVC}" }, bridge = { "{SVC}好友", "{SVC}" }, lan = { "局域网", "LAN" }, server = { "服务器大厅", "SERVER" }, ai = { "本地 AI", "LOCAL AI" } }
 local MODE_HOST_LABEL, MODE_ROWS, MODE_NO_AIROOM, MODE_INROOM = {}, {}, { ai = true }, {}
 -- 实际能用的方式以联机程序报的 lobby.txt modes= 为准（发布版不带桥接平台方式）；旧版联机程序没这一项时用 NET_MODES
@@ -175,7 +175,7 @@ local function netuiCmd(cmd, extra)
     local src, want = (NETUI.lobby or {}).gamesrc, FORNET and FORNET.GAME
     if NETUI.DEDUP[cmd] and src and src ~= "" and want and src ~= "manifest:" .. want then
         out("!! 联机程序没读到游戏适配的 manifest（gamesrc=%s，应为 manifest:%s），不发 %s", src, want, cmd)
-        NETUI.flash = { text = T("联机程序没读到 games\\" .. want .. "\\manifest.txt，连不上别人：请重新安装模组",
+        NETUI.flash = { text = T("联机程序未能读取 games\\" .. want .. "\\manifest.txt，无法联机：请重新安装模组",
                                  "THE ONLINE HELPER DID NOT FIND games\\" .. want .. "\\manifest.txt: PLEASE REINSTALL THE MOD"),
                         till = os.time() + 6, col = ctx.COL_RED }
         return
@@ -226,7 +226,7 @@ local function setLaunchErr(why, raw)
     if why == "appcontrol" then NETUI.launchErr = T("被系统的应用控制策略拦住", "BLOCKED BY WINDOWS APP CONTROL")
     elseif why == "missing" then NETUI.launchErr = T("缺少 fornet_lobby.dll", "FORNET_LOBBY.DLL IS MISSING")
     elseif why == "noloadlib" then NETUI.launchErr = T("这个 UE4SS 载入不了 DLL", "THIS UE4SS CANNOT LOAD DLLS")
-    elseif why == "silent" then NETUI.launchErr = T("拉起 2 次都没响应", "STARTED TWICE, NO REPLY")
+    elseif why == "silent" then NETUI.launchErr = T("两次启动均无响应", "STARTED TWICE, NO REPLY")
     elseif raw and raw ~= "" and not raw:find("[\128-\255]") then NETUI.launchErr = raw     -- 英文系统给的 ASCII 原文：直接显示
     else NETUI.launchErr = T("载入 DLL 失败（详情看日志）", "DLL LOAD FAILED (SEE THE LOG)") end     -- 非 UTF-8：别画到屏幕上
 end
@@ -572,7 +572,7 @@ function NETUI.busyStep(lb, tn)
     elseif tn - b.at > NETUI.BUSY_SEC then
         NETUI.busy = nil
         out("!! 联机面板：%s 等了 %.0f 秒联机程序没回话", b.cmd, NETUI.BUSY_SEC)
-        netuiFlash(T("联机程序没回应，再点一次试试", "THE ONLINE HELPER DID NOT ANSWER, TRY AGAIN"), COL_RED)
+        netuiFlash(T("联机程序无响应，请重试", "THE ONLINE HELPER DID NOT ANSWER, TRY AGAIN"), COL_RED)
     end
 end
 
@@ -689,7 +689,7 @@ local function joinItem(t, inList)
     end
     if t.kind == "nohost" then     -- 没开房的好友：能点，但只提示，不发起注定超时的连接
         return { label = clipText(t.label, ROOM_CLIP), target = t.target,
-                 act = function() netuiFlash(T("对方还没开房", "THEY ARE NOT HOSTING YET"), COL_ORANGE) end }
+                 act = function() netuiFlash(T("对方尚未创建房间", "THEY ARE NOT HOSTING YET"), COL_ORANGE) end }
     end
     local isMp = t.tg and (t.tg.k == "mp" or (tonumber(t.tg.max) or 0) >= 2)
     local rk = t.tg and t.tg.rk == "2" and "rk=1\n" or ""     -- 多人排位房：适配层先确认条款 / 账号再放行
@@ -699,7 +699,7 @@ local function joinItem(t, inList)
                  act = function()
                      if not NETUI.hasBridge() then     -- 没装桥接扩展包（公开版 / 没有桥接平台扩展）：进不了，提示而不是发注定被拒的 join
                          local svc = NETUI.bridgeSvc()
-                         netuiFlash(T("这间房只能走" .. svc .. "，你这边没有可用的" .. svc .. "，请换一间房", "THIS ROOM IS " .. svc:upper() .. "-ONLY AND NONE IS AVAILABLE HERE; PICK ANOTHER ROOM"), COL_ORANGE); return
+                         netuiFlash(T("此房间仅支持" .. svc .. "，本机没有可用的" .. svc .. "，请选择其他房间", "THIS ROOM IS " .. svc:upper() .. "-ONLY AND NONE IS AVAILABLE HERE; PICK ANOTHER ROOM"), COL_ORANGE); return
                      end
                      local cmdName = watchRoom and "spectate" or (isMp and "mpjoin" or "join")
                      -- 主机设成一直桥接的房：客机不看自己的设置，只要同意过桥接（没同意就先问）
@@ -716,7 +716,7 @@ end
 
 local function noRoomsText(mode)
     local t = NOROOMS[mode]
-    return t and T(t[1], t[2]) or T("（没发现房间）", "(NO ROOMS FOUND)")
+    return t and T(t[1], t[2]) or T("（未发现房间）", "(NO ROOMS FOUND)")
 end
 
 -- 还在取第一份房间列表时说"正在获取"，别说"没有房间"：联机程序说还在取（listing=1，最多 10 秒），
@@ -1145,24 +1145,24 @@ function RECENT.rows(lb)
 end
 function RECENT.items(lb, items, page)
     local rows = RECENT.rows(lb)
-    if #rows == 0 then items[#items + 1] = { label = T("（还没有一起玩过的人）", "(NOBODY YET)") } end
+    if #rows == 0 then items[#items + 1] = { label = T("（暂无最近同行的玩家）", "(NOBODY YET)") } end
     for _, r in ipairs(rows) do
         local srcName = r.src == "bridge" and (NETUI.bridgeSvc() .. T("好友", " FRIEND")) or netModeName(r.src)
-        local when = r.kind == "friend" and T("在开房", "HOSTING") or RECENT.ago(r.at)
-        local tail = r.target and (r.kind == "hist" and T("  [在开房 → 加入]", "  [HOSTING → JOIN]") or T("  [加入]", "  [JOIN]")) or ""
+        local when = r.kind == "friend" and T("房间开放中", "HOSTING") or RECENT.ago(r.at)
+        local tail = r.target and (r.kind == "hist" and T("  [房间开放中 → 加入]", "  [HOSTING → JOIN]") or T("  [加入]", "  [JOIN]")) or ""
         local target = r.target
         items[#items + 1] = { label = clipText(r.nick, 14) .. "  " .. srcName .. "  " .. when .. tail,
                               act = target and function() netuiCmd("join", "target=" .. target .. "\n") end or nil }
     end
     if NETUI.hasBridge() then     -- 桥接好友挪到单独一页
-        items[#items + 1] = { label = T("桥接好友在单独一页：联机面板首页 → 桥接好友…", "BRIDGE FRIENDS HAVE THEIR OWN PAGE: MAIN PAGE -> BRIDGE FRIENDS..."), col = COL_LABEL }
+        items[#items + 1] = { label = T("桥接好友请前往：联机面板首页 → 桥接好友…", "BRIDGE FRIENDS HAVE THEIR OWN PAGE: MAIN PAGE -> BRIDGE FRIENDS..."), col = COL_LABEL }
     end
     local hide = lb.hide == "1"
-    items[#items + 1] = { label = T("隐身（别人的最近 / 好友列表里看不到我）：", "INVISIBLE (OTHERS WON'T SEE ME): ") .. (hide and T("开", "ON") or T("关", "OFF")),
+    items[#items + 1] = { label = T("隐身（不出现在他人的最近 / 好友列表中）：", "INVISIBLE (OTHERS WON'T SEE ME): ") .. (hide and T("开", "ON") or T("关", "OFF")),
                           act = function() netuiCmd("hide", "on=" .. (hide and "0" or "1") .. "\n") end }
     items[#items + 1] = { label = T("清除本地联机记录", "CLEAR LOCAL HISTORY"),
                           act = function() netuiCmd("clearhist"); netuiFlash(T("已清除", "CLEARED")) end }
-    items[#items + 1] = { label = T("（记录只在你电脑上，30 天自动删；点一行加入对方正在开的房）", "(LOCAL ONLY, AUTO-DELETED AFTER 30 DAYS; CLICK A ROW TO JOIN)") }
+    items[#items + 1] = { label = T("（仅存于本机，30 天后清除；点击条目可加入其房间）", "(LOCAL ONLY, AUTO-DELETED AFTER 30 DAYS; CLICK A ROW TO JOIN)") }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("main") }
 end
 
@@ -1197,19 +1197,19 @@ function BFRIENDS.items(lb, items, page)
         items[#items + 1] = { label = T("连接方式：", "VIA: ") .. "< " .. NETUI.friendsName() .. " >", mode = true, act = function() NETUI.step(1) end }
     end
     local fname = NETUI.friendsName()
-    items[#items + 1] = { label = T("显示" .. (fname:match("^%w") and " " or "") .. fname .. "、让好友看到我在开房：", "SHOW " .. fname .. " / LET THEM SEE I'M HOSTING: ") .. (on and T("开", "ON") or T("关", "OFF")),
+    items[#items + 1] = { label = T("显示" .. (fname:match("^%w") and " " or "") .. fname .. "、向好友公开我的房间：", "SHOW " .. fname .. " / LET THEM SEE I'M HOSTING: ") .. (on and T("开", "ON") or T("关", "OFF")),
                           act = function()
                               local function sfGo() netuiCmd("bridgefriends", "on=" .. (on and "0" or "1") .. "\n") end
                               if on then sfGo() else consent().ask("bridge_friends", sfGo) end      -- 开之前确认（读好友列表、公开在开房）
                           end }
     local inSession = (lb.role or "none") ~= "none"
     if not on then
-        items[#items + 1] = { label = T("（打开上面这项才会读好友列表，好友也才看得到你开的房）", "(TURN THIS ON TO READ YOUR FRIEND LIST AND LET FRIENDS SEE YOUR ROOM)") }
+        items[#items + 1] = { label = T("（开启上方选项后，方可读取好友列表并向好友公开房间）", "(TURN THIS ON TO READ YOUR FRIEND LIST AND LET FRIENDS SEE YOUR ROOM)") }
     elseif lb.hide == "1" then
-        items[#items + 1] = { label = T("（你开着隐身：不读好友列表，好友也看不到你；在「最近一起玩过的人」页里关）", "(INVISIBLE IS ON: FRIEND LIST NOT READ, FRIENDS CAN'T SEE YOU; TURN IT OFF ON THE RECENT PAGE)"), col = COL_ORANGE }
+        items[#items + 1] = { label = T("（隐身中：不读取好友列表，好友亦无法看到你；可在「最近同行的玩家」页关闭）", "(INVISIBLE IS ON: FRIEND LIST NOT READ, FRIENDS CAN'T SEE YOU; TURN IT OFF ON THE RECENT PAGE)"), col = COL_ORANGE }
     else
         local rows = BFRIENDS.rows(lb)
-        if #rows == 0 then items[#items + 1] = { label = T("（现在没有好友在玩这个游戏）", "(NO FRIEND IS PLAYING RIGHT NOW)") } end
+        if #rows == 0 then items[#items + 1] = { label = T("（暂无好友在线）", "(NO FRIEND IS PLAYING RIGHT NOW)") } end
         for _, r in ipairs(rows) do
             local target = r.target
             local isMp = r.isMp
@@ -1217,7 +1217,7 @@ function BFRIENDS.items(lb, items, page)
             if r.hosting and isMp then
                 label = roomLabel("room", clipText(r.nick, 16), r.tg) .. "  " .. T("[加入]", "[JOIN]")
             else
-                label = clipText(r.nick, 16) .. "  " .. (r.hosting and T("在开房  [加入]", "HOSTING  [JOIN]") or T("在玩，没开房", "PLAYING, NOT HOSTING"))
+                label = clipText(r.nick, 16) .. "  " .. (r.hosting and T("房间开放中  [加入]", "HOSTING  [JOIN]") or T("游戏中，未创建房间", "PLAYING, NOT HOSTING"))
             end
             local canAct = (target and not inSession)
             -- 多人房对局中也能进（进去先观战）；旧版 1v1 不走这里
@@ -1233,18 +1233,18 @@ function BFRIENDS.items(lb, items, page)
             }
         end
         if not inSession then
-            items[#items + 1] = { label = T("开房（好友可见）", "HOST A ROOM (VISIBLE TO FRIENDS)"),
+            items[#items + 1] = { label = T("创建房间（好友可见）", "HOST A ROOM (VISIBLE TO FRIENDS)"),
                                   act = function() consent().ask("bridge_match", function() netuiCmd("host", "bridge=1\n") end) end }
             -- 11-19：没装 / 没启用多人模块时没有 mp 那条同意，「开房（最多 N 人）」点了只会卡在同意页 → 不显示
             local mpn = (BASEHOOK and BASEHOOK.mp and BASEHOOK.mp.cfg and BASEHOOK.mp.cfg.size) or 4
             if BASEHOOK and BASEHOOK.mp then
-                items[#items + 1] = { label = string.format(T("开房（好友可见，最多 %d 人）", "HOST A ROOM (VISIBLE TO FRIENDS, UP TO %d)"), mpn),
+                items[#items + 1] = { label = string.format(T("创建房间（好友可见，最多 %d 人）", "HOST A ROOM (VISIBLE TO FRIENDS, UP TO %d)"), mpn),
                                       act = function() consent().ask("bridge_match", function() netuiCmd("mphost", "bridge=1\nn=" .. mpn .. "\n") end) end }
             end
         end
     end
     -- 11-15 用户："好友页里没必要再加一个（隐身），主面板上有最近的入口"：隐身开关只在"最近一起玩过的人"页，这里不再重复
-    items[#items + 1] = { label = T("（好友开的房经桥接直接连，不经大厅服务器；好友在服务器大厅开的房在服务器大厅里找）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE, NOT THE LOBBY SERVER; ROOMS ON THE LOBBY SERVER ARE LISTED THERE)") }
+    items[#items + 1] = { label = T("（好友房间经桥接直连，不经过大厅服务器；服务器大厅中的房间请在大厅内查找）", "(FRIEND ROOMS CONNECT OVER THE BRIDGE, NOT THE LOBBY SERVER; ROOMS ON THE LOBBY SERVER ARE LISTED THERE)") }
     items[#items + 1] = { label = T("返回", "BACK"), act = page("main") }
 end
 

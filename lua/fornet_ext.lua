@@ -182,9 +182,9 @@ return function(ctx)
         local p = { name = name, dir = dir, version = "?", title = name, author = "", consents = {}, rows = {}, pages = {}, roomSettings = {}, fields = {}, onReply = {}, state = "loading", want = EXT.wanted(name) }
         EXT.list[#EXT.list + 1] = p; EXT.byName[name] = p
         local mf = fileReadKV(dir .. "/manifest.txt")
-        if not mf or not next(mf) then p.state, p.why = "bad", T("没有 manifest.txt", "no manifest.txt"); return p end
+        if not mf or not next(mf) then p.state, p.why = "bad", T("缺少 manifest.txt", "no manifest.txt"); return p end
         p.version, p.title, p.author, p.lobby = mf.version or "?", mf.title or name, mf.author or "", mf.lobby
-        if mf.name and mf.name ~= name then p.state, p.why = "bad", T("manifest 的 name 和目录名不一致", "manifest name != folder"); return p end
+        if mf.name and mf.name ~= name then p.state, p.why = "bad", T("manifest 的 name 与目录名不符", "manifest name != folder"); return p end
         if mf.needsBase and vnum(mf.needsBase) > vnum(EXT.BASE_VER) then
             p.state, p.why = "bad", T("需要基底 ≥ " .. mf.needsBase, "needs base >= " .. mf.needsBase); return p
         end
@@ -197,7 +197,7 @@ return function(ctx)
             if k and type(CONSENT) == "table" and CONSENT.EXT_OWN then CONSENT.EXT_OWN[k] = name end
         end
         local f = io.open(dir .. "/init.lua", "rb")
-        if not f then p.state, p.why = "bad", T("没有 init.lua", "no init.lua"); return p end
+        if not f then p.state, p.why = "bad", T("缺少 init.lua", "no init.lua"); return p end
         local src = f:read("a"); f:close()
         local api = makeApi(p)
         local chunk, err = load(src, "=ext/" .. name .. "/init.lua", "t", sandboxEnv(api))
@@ -318,32 +318,32 @@ return function(ctx)
         if not t then return end
         if CONSENT.PER_SERVER and CONSENT.PER_SERVER[k] and type(CONSENT.serverAddr) == "function" then
             local addr = CONSENT.serverAddr()
-            items[#items + 1] = { label = (indent or "") .. string.format(T("将连接的大厅服务器：%s（你在系统设置里填的）", "LOBBY SERVER: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未填", "NOT SET")), col = COL.orange }
+            items[#items + 1] = { label = (indent or "") .. string.format(T("目标大厅服务器：%s（系统设置中指定）", "LOBBY SERVER: %s (SET BY YOU IN SYSTEM SETTINGS)"), addr ~= "" and addr or T("未设置", "NOT SET")), col = COL.orange }
         end
         for _, line in ipairs(T("zh", "en") == "zh" and t.zh or t.en) do wrap(items, line, indent) end
     end
     function EXT.pluginItems(p, items, page)
         if p.notice then      -- 11-13：点了启用 / 停用 → 页顶弹一块提示，点"知道了"才收（状态行的 3 秒提示太容易错过）
             -- 11-15：5 行缩成 2 行（插件页行数一多，底下的启用 / 停用按钮会被挤出面板）
-            items[#items + 1] = { label = (p.notice == "on" and T("已启用，", "ENABLED; ") or T("已停用，", "DISABLED; ")) .. T("重启游戏后才生效（这次游戏里保持原样）", "APPLIES AFTER A GAME RESTART"), col = COL.orange }
-            items[#items + 1] = { label = T("知道了", "OK"), act = function() p.notice = nil end }
+            items[#items + 1] = { label = (p.notice == "on" and T("已启用，", "ENABLED; ") or T("已停用，", "DISABLED; ")) .. T("重启游戏后生效，本次运行不受影响", "APPLIES AFTER A GAME RESTART"), col = COL.orange }
+            items[#items + 1] = { label = T("确定", "OK"), act = function() p.notice = nil end }
         end
         local st = stateLabel(p)
         items[#items + 1] = { label = string.format("■ %s  v%s  %s%s", p.title or p.name, tostring(p.version), st, p.author ~= "" and ("  " .. T("作者：", "by ") .. p.author) or ""),
                               col = EXT.restartPending(p) and COL.orange or p.state == "on" and COL.green or p.state == "off" and COL.label or COL.orange }
         if EXT.restartPending(p) then
-            items[#items + 1] = { label = "  " .. (p.want and T("请重启游戏加载", "RESTART THE GAME TO LOAD IT")
-                                                         or T("请重启游戏生效", "RESTART THE GAME TO APPLY")), col = COL.orange }
+            items[#items + 1] = { label = "  " .. (p.want and T("重启游戏后加载", "RESTART THE GAME TO LOAD IT")
+                                                         or T("重启游戏后生效", "RESTART THE GAME TO APPLY")), col = COL.orange }
         end
-        if p.state == "off" and not p.want then items[#items + 1] = { label = "  " .. T("扩展包默认停用；启用后重启游戏才会加载", "EXTENSIONS ARE OFF BY DEFAULT; ENABLE, THEN RESTART THE GAME") } end
+        if p.state == "off" and not p.want then items[#items + 1] = { label = "  " .. T("扩展包默认停用，启用后需重启游戏加载", "EXTENSIONS ARE OFF BY DEFAULT; ENABLE, THEN RESTART THE GAME") } end
         if p.why then items[#items + 1] = { label = "  " .. p.why, col = COL.orange } end
         local pd = CONSENT.pending
         local pendKey = pd and CONSENT.TEXT[pd.key] and CONSENT.TEXT[pd.key].ext == p.name and pd.key or nil
         if pendKey then
-            items[#items + 1] = { label = T("要继续刚才的操作，需要先同意这个扩展的这一项：", "TO CONTINUE, AGREE TO THIS EXTENSION'S ITEM:"), col = COL.orange }
+            items[#items + 1] = { label = T("继续操作前，需同意此扩展的以下条款：", "TO CONTINUE, AGREE TO THIS EXTENSION'S ITEM:"), col = COL.orange }
             items[#items + 1] = { label = "■ " .. consentTitle(pendKey), col = COL.label }
             consentText(items, pendKey, "  ")
-            items[#items + 1] = { label = T("（同意后不再问；文案更新会再问一次）", "(ASKED ONCE; ASKED AGAIN IF THIS TEXT CHANGES)") }
+            items[#items + 1] = { label = T("（同意后不再提示；条款更新时需重新确认）", "(ASKED ONCE; ASKED AGAIN IF THIS TEXT CHANGES)") }
             items[#items + 1] = { label = T("同意并继续", "AGREE AND CONTINUE"), act = function() CONSENT.agreePending() end }
             items[#items + 1] = { label = T("取消", "CANCEL"), act = function() CONSENT.cancelPending() end }
         end
@@ -353,7 +353,7 @@ return function(ctx)
         for _, k in ipairs(EXT.pageKeys(p.name)) do if k ~= pendKey then keys[#keys + 1] = k end end
         local allKeys = EXT.pageKeys(p.name)
         if #keys > 0 then
-            items[#items + 1] = { label = T("启用这个插件 = 同意下面这些条款（点开看全文）：", "ENABLING THIS PLUGIN = AGREEING TO THESE TERMS (OPEN TO READ):"), col = COL.label }
+            items[#items + 1] = { label = T("启用此插件即表示同意以下条款（点击查看全文）：", "ENABLING THIS PLUGIN = AGREEING TO THESE TERMS (OPEN TO READ):"), col = COL.label }
             CONSENT.titleRows(items, keys)
         end
         if p.state == "on" and p.lobby then items[#items + 1] = { label = T("联机程序插件：", "LOBBY PLUGIN: ") .. p.lobby, col = COL.label } end
@@ -365,7 +365,7 @@ return function(ctx)
             local missing = false
             for _, k in ipairs(allKeys) do if not CONSENT.has(k) then missing = true end end
             if want and missing and not pendKey then     -- 启用着但条款没同意（旧版本留下的 / 以前单项撤回过）
-                items[#items + 1] = { label = T("同意上面的条款", "AGREE TO THE TERMS"),
+                items[#items + 1] = { label = T("同意以上条款", "AGREE TO THE TERMS"),
                                       act = function() CONSENT.grantKeys(allKeys); out("扩展包 %s：同意 %s", p.name, table.concat(allKeys, ",")) end }
             end
             local has = #allKeys > 0
@@ -396,7 +396,7 @@ return function(ctx)
             local pg = p.pages[lb._page]
             if pg and p.state == "on" then
                 local ok, e = pcall(pg.build, items, T, lb)
-                if not ok then items[#items + 1] = { label = T("页出错：", "PAGE ERROR: ") .. tostring(e), col = COL.orange } end
+                if not ok then items[#items + 1] = { label = T("页面异常：", "PAGE ERROR: ") .. tostring(e), col = COL.orange } end
             end
             items[#items + 1] = { label = T("返回", "BACK"), act = function() if CONSENT.pending then CONSENT.cancelPending() else page("ext")() end end }
             return items
@@ -405,16 +405,16 @@ return function(ctx)
             local pg, p = EXT.pageOf(lb._page)
             if pg then
                 local ok, e = pcall(pg.build, items, T, lb)
-                if not ok then items[#items + 1] = { label = T("页出错：", "PAGE ERROR: ") .. tostring(e), col = COL.orange } end
+                if not ok then items[#items + 1] = { label = T("页面异常：", "PAGE ERROR: ") .. tostring(e), col = COL.orange } end
             end
             items[#items + 1] = { label = T("返回", "BACK"), act = page("ext") }
             return items
         end
         -- "已加载的扩展"总页
         if #EXT.list == 0 then
-            items[#items + 1] = { label = T("没有扩展包（把扩展放到 " .. MODDIR .. "\\ext\\<名字>\\ 下，重启游戏）", "NO EXTENSIONS (put them in " .. MODDIR .. "\\ext\\<name>\\, restart)"), col = COL.label }
+            items[#items + 1] = { label = T("暂无扩展包（请将扩展放入 " .. MODDIR .. "\\ext\\<名字>\\ 后重启游戏）", "NO EXTENSIONS (put them in " .. MODDIR .. "\\ext\\<name>\\, restart)"), col = COL.label }
         else
-            items[#items + 1] = { label = T("扩展包默认停用；启用 / 停用后要重启游戏。", "EXTENSIONS ARE OFF BY DEFAULT. ENABLING OR DISABLING ONE TAKES EFFECT AFTER A GAME RESTART."), col = COL.orange }
+            items[#items + 1] = { label = T("扩展包默认停用，启用或停用后需重启游戏。", "EXTENSIONS ARE OFF BY DEFAULT. ENABLING OR DISABLING ONE TAKES EFFECT AFTER A GAME RESTART."), col = COL.orange }
         end
         local terms = false
         for _, p in ipairs(EXT.list) do
@@ -425,13 +425,13 @@ return function(ctx)
             local keys, agreed = EXT.pageKeys(p.name), 0
             if #keys > 0 then terms = true end
             for _, k in ipairs(keys) do if CONSENT.has(k) then agreed = agreed + 1 end end
-            items[#items + 1] = { label = "    " .. (#keys > 0 and T("打开插件页（说明 / 条款 / 启用停用）…", "OPEN (INFO / TERMS / ON-OFF)...") or T("打开插件页（说明 / 启用停用）…", "OPEN (INFO / ON-OFF)..."))
+            items[#items + 1] = { label = "    " .. (#keys > 0 and T("插件详情（说明 / 条款 / 启用）…", "OPEN (INFO / TERMS / ON-OFF)...") or T("插件详情（说明 / 启用）…", "OPEN (INFO / ON-OFF)..."))
                                           .. (#keys > 0 and string.format(T("  同意项 %d（已同意 %d）", "  %d consent items (%d agreed)"), #keys, agreed) or ""),
                                   act = page("ext:" .. p.name) }
         end
         -- 11-13 用户没看懂原来那句（"由各自作者负责；对外发包都要先经你同意（见隐私说明）"），且基底隐私说明里已没有扩展包的内容
-        items[#items + 1] = { label = T("扩展包不是这个模组自带的功能，由它的作者负责。", "Extensions are not part of this mod; their authors are responsible for them."), col = COL.label }
-        if terms then items[#items + 1] = { label = T("启用 = 同意列出的条款（点开看全文）；停用一起撤回。", "Enabling a plugin on its page = agreeing to the terms it lists (open them to read); restart to apply. Disabling withdraws them."), col = COL.label } end
+        items[#items + 1] = { label = T("扩展包并非本模组内置功能，由其作者负责维护。", "Extensions are not part of this mod; their authors are responsible for them."), col = COL.label }
+        if terms then items[#items + 1] = { label = T("启用即同意所列条款（点击查看全文），停用时一并撤回。", "Enabling a plugin on its page = agreeing to the terms it lists (open them to read); restart to apply. Disabling withdraws them."), col = COL.label } end
         items[#items + 1] = { label = T("返回", "BACK"), act = page("settings") }
         return items
     end

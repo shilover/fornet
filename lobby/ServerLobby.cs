@@ -287,7 +287,7 @@ namespace ForNet
                 // 第 6 段 dz = 我会拼省流观战包（第 5 段总带上，空 = 排队；旧服务器只看到第 4 / 5 段）
                 try { var b = Kv.Utf8.GetBytes(WireTag.S + "|WATCH|" + roomId + "|" + (SpecCfg.Up ? "up" : Down ? "down" : "") + "|" + (SpecCfg.NoQueue ? "noq" : "") + "|dz"); udp.Send(b, b.Length, server); } catch (Exception) { }
                 if (lastFromServer != DateTime.MinValue && (now - lastFromServer).TotalSeconds > 6)
-                    Error = L.T("大厅服务器没回应", "The lobby server is not answering");
+                    Error = L.T("大厅服务器无响应", "The lobby server is not answering");
             }
             int got = 0;
             while (true)
@@ -365,10 +365,10 @@ namespace ForNet
                 else if (f[1] == "ERR")
                 {
                     var why = f.Length > 3 ? f[3] : "";
-                    var e = why == "nofound" ? L.T("大厅里没有这个房间（" + roomId + "）", "No such room (" + roomId + ")")
-                          : why == "nowatch" ? L.T("这个房间的主机是旧版，不能观战", "The host's version does not support spectating")
-                          : why == "norelay" ? L.T("这台大厅服务器没开中转，不能观战", "This lobby server has no relay, so no spectating")
-                          : why == "watchfull" ? L.T("观战人数满了", "Too many spectators")
+                    var e = why == "nofound" ? L.T("大厅中不存在此房间（" + roomId + "）", "No such room (" + roomId + ")")
+                          : why == "nowatch" ? L.T("房主版本过低，不支持观战", "The host's version does not support spectating")
+                          : why == "norelay" ? L.T("此大厅服务器未开启中转，无法观战", "This lobby server has no relay, so no spectating")
+                          : why == "watchfull" ? L.T("观战人数已满", "Too many spectators")
                           : why == "ranked" ? L.T(GameInfo.RankedLongZh + "房间不能观战", "Ranked rooms can't be watched")
                           : L.T("大厅服务器报错：", "Lobby server error: ") + why;
                     if (e != Error) { Error = e; log(e); NetLog.W("观战：" + e); }
@@ -409,7 +409,7 @@ namespace ForNet
             Want = true;
             askedAt = DateTime.MinValue;
             startedAt = DateTime.UtcNow;
-            Status = L.T("正在向大厅服务器要数值表…", "Asking the lobby server for the table...");
+            Status = L.T("正在获取服务器数值表…", "Asking the lobby server for the table...");
         }
 
         public void Poll(string addr, string dir)
@@ -429,11 +429,11 @@ namespace ForNet
                 if (sock != null) Drain(dir, now);     // 迟到的回包：照样收（已经是最新的那种不写盘）
                 return;
             }
-            if (addr.Length == 0) { Want = false; Status = L.T("没填大厅服务器", "No lobby server set"); return; }
+            if (addr.Length == 0) { Want = false; Status = L.T("未设置大厅服务器", "No lobby server set"); return; }
             if (server == null)
             {
                 server = LobbyServer.Resolve(addr);
-                if (server == null) { Want = false; Status = L.T("大厅服务器地址解析不了", "Cannot resolve the lobby server"); return; }
+                if (server == null) { Want = false; Status = L.T("大厅服务器地址解析失败", "Cannot resolve the lobby server"); return; }
             }
             if (sock == null)
             {
@@ -443,14 +443,14 @@ namespace ForNet
                     try { sock.Client.IOControl(-1744830452, new byte[] { 0, 0, 0, 0 }, null); } catch (Exception) { }
                     pick = new ServerPick(server, sock);
                 }
-                catch (Exception ex) { sock = null; Want = false; Status = L.T("开不了端口：", "Cannot open a socket: ") + ex.Message; return; }
+                catch (Exception ex) { sock = null; Want = false; Status = L.T("端口开启失败：", "Cannot open a socket: ") + ex.Message; return; }
             }
             Drain(dir, now);
             if (!Want) return;
             if ((now - startedAt).TotalSeconds > GiveUpSec)
             {
                 Want = false;
-                Status = L.T("大厅服务器没回应（旧版服务器 / 没开 --cfg）", "The lobby server did not answer (old server / no --cfg)");
+                Status = L.T("大厅服务器无响应（版本过低，或未提供数值表）", "The lobby server did not answer (old server / no --cfg)");
                 NetLog.W("数值表：" + Status);
                 return;
             }
@@ -484,7 +484,7 @@ namespace ForNet
                 {
                     if (!Want) continue;
                     Want = false;
-                    Status = f[2] == "-" ? L.T("大厅服务器上没有数值表", "The lobby server has no table")
+                    Status = f[2] == "-" ? L.T("大厅服务器未提供数值表", "The lobby server has no table")
                            : L.T("已经是最新（", "Already up to date (") + f[2] + L.T("）", ")");
                     if (f[2] != have && f[2] != "-") NetLog.W("数值表：服务器说是 " + f[2] + "，本地缓存 " + (have == "" ? "（没有）" : have));
                     continue;
@@ -497,7 +497,7 @@ namespace ForNet
                 if (!all) continue;
                 var text = string.Concat(parts);
                 parts = null;
-                if (Fnv(text) != partsHash) { NetLog.W("数值表：服务器发来的收齐了但哈希对不上（" + Fnv(text) + " ≠ " + partsHash + "），不用"); Status = L.T("收到的表坏了，没用", "Received table is corrupt; ignored"); Want = false; continue; }
+                if (Fnv(text) != partsHash) { NetLog.W("数值表：服务器发来的收齐了但哈希对不上（" + Fnv(text) + " ≠ " + partsHash + "），不用"); Status = L.T("数值表已损坏，未采用", "Received table is corrupt; ignored"); Want = false; continue; }
                 try
                 {
                     var tmp = Path.Combine(dir, "srvcfg.txt.tmp");
@@ -510,7 +510,7 @@ namespace ForNet
                     Status = L.T("已更新：", "Updated: ") + have + L.T("（", " (") + text.Length + L.T(" 字节）", " bytes)");
                     NetLog.W("数值表：从服务器拿到 " + have + "（" + text.Length + " 字节），写进 srvcfg.txt");
                 }
-                catch (Exception ex) { NetLog.W("数值表：写 srvcfg.txt 失败：" + ex.Message); Status = L.T("写不进 srvcfg.txt：", "Cannot write srvcfg.txt: ") + ex.Message; }
+                catch (Exception ex) { NetLog.W("数值表：写 srvcfg.txt 失败：" + ex.Message); Status = L.T("srvcfg.txt 写入失败：", "Cannot write srvcfg.txt: ") + ex.Message; }
                 Want = false;
             }
         }
@@ -600,8 +600,8 @@ namespace ForNet
                 server = LobbyServer.Resolve(addr);
                 if (server == null)
                 {
-                    Error = addr.Trim().Length == 0 ? L.T("先在设置里填大厅服务器地址（可自己架设）", "Set or host a lobby server first")
-                                                     : L.T("认不出大厅服务器地址：", "Can't resolve the lobby server: ") + addr;
+                    Error = addr.Trim().Length == 0 ? L.T("请先在设置中填写大厅服务器地址（可自行架设）", "Set or host a lobby server first")
+                                                     : L.T("大厅服务器地址无法识别：", "Can't resolve the lobby server: ") + addr;
                     return rooms;
                 }
                 lastAsk = DateTime.MinValue;
@@ -652,7 +652,7 @@ namespace ForNet
             // 刚开始问的 4 秒内不报；之后 6 秒没回答 = 服务器没开 / 地址填错 / 被防火墙挡
             if ((now - startedAt).TotalSeconds > 4 && (now - lastAnswer).TotalSeconds > 6)
             {
-                Error = L.T("大厅服务器没回应：", "The lobby server is not answering: ") + LobbyServer.Show(serverText, server);
+                Error = L.T("大厅服务器无响应：", "The lobby server is not answering: ") + LobbyServer.Show(serverText, server);
                 rooms = new List<string[]>();
                 if (listOk || !listQuietLogged)
                 {

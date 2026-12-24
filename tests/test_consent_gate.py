@@ -52,7 +52,7 @@ try:
 
     d, lg = cmd(1, "cmd=host\n")
     check("① host 被拒：没开会话", not d.get("route") and d.get("connected", "0") == "0", "route=%s" % d.get("route"))
-    check("① host 被拒：提示要先同意", "要先同意" in (d.get("err") or "") or "consent" in (d.get("err") or "").lower(), (d.get("err") or "")[:80])
+    check("① host 被拒：提示要先同意", "需先同意" in (d.get("err") or "") or "consent" in (d.get("err") or "").lower(), (d.get("err") or "")[:80])
     check("① host 被拒：net_conn.log 记了缺的键", "同意兜底：拒绝 host（缺 consent_server）" in lg, lg[-160:].replace("\n", " | "))
 
     d, lg = cmd(2, "cmd=join\ntarget=room:ABCDEF\n")
