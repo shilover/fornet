@@ -369,7 +369,7 @@ try:
     try:
         la, t = wait(os.path.join(A, "lobby.txt"), lambda d: "无响应" in d.get("srverr", ""), 15)
         check("服务器没开 → srverr 没回应", "无响应" in la.get("srverr", ""), "srverr=%s（%.1f 秒）" % (la.get("srverr"), t))
-        check_log("服务器没开", A, ["房间列表：大厅服务器无响应"], 3)
+        check_log("服务器没开", A, ["房间列表：大厅服务器没回应"], 3)
         write(os.path.join(A, "cmd.txt"), "id=s1\ncmd=server\nserver=\n")
         la, _ = wait(os.path.join(A, "lobby.txt"), lambda d: d.get("ack") == "s1", 3)
         time.sleep(0.6)
