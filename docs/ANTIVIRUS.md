@@ -13,6 +13,7 @@
 | ClamAV 的 `Win.Malware.Tedy-10056557-0` 命中的是 **.NET 自带的 HMAC 类** | 用 `sigtool` 解出这条特征码：5 段全是 `HMACSHA256` / BCrypt HMAC 句柄的内部名字。只要 NativeAOT 编进了 `System.Security.Cryptography.HMACSHA256` 就会中 |
 | 手写 HMAC-SHA256（RFC 2104，只用 `SHA256`）可以去掉这条，结果和 `HMACSHA256` 逐字节一样 | 3000 组随机输入（含超过 64 字节的密钥）比对一致；新版和用 `HMACSHA256` 的旧版设同一个密码，签名互认 |
 | 换掉 HMAC 之后，Kaspersky 的 `VHO:Trojan-PSW.Win32.Coins.gen` 也跟着没了 | 同一次改动前后对比（只这一项变化时 Kaspersky 消失；单独去掉剪贴板 / zip 时它只是改报 `Convagent`，没消失） |
+| BitDefender 系（BitDefender、eScan、GData、Emsisoft、ALYac、Arcabit、VIPRE、CTX，用的是同一个引擎）的 `Gen:Variant.Yogi.182019` 认的是**导出表的形状**：NativeAOT 编的 DLL、除了运行时自带的 `DotNetRuntimeDebugHeader` 只导出一个函数 | 2026-12-25 病毒库新加的，0.5.7 / 0.5.9 的旧代码重编也一样报。逐段清零：只清掉导出表那 124 字节就全不报，导入表、代码段、字符串清掉都照报。多导出一个真的有用的查询函数（`fornet_lobby_running`）后，同一份代码 VirusTotal 从 8 家变 0 家；导出 4 个以上函数的插件 DLL 本来就不报 |
 | 调编译选项压机器学习分数**不可靠** | `OptimizationPreference=Size` 让 fornet_lobby.dll 从 1 家变 0 家，但让另一个插件从 1 家变 6 家；正式发布时只改了版本号又变回 2 家。0.5.4 因此撤回 |
 | VirusTotal 页面上 "Crowdsourced Sigma Rules"（rundll32 被 Explorer 启动、未签名 DLL 被系统程序加载、生成可执行文件）和 `detect-debug-environment`、`long-sleeps` 标签**不用管** | 都是沙箱自己用 rundll32 加载 DLL、解压压缩包产生的，任何带 DLL 的包都会有；不影响模组网站审核 |
 
@@ -30,6 +31,8 @@
 **导入表少不等于报毒少**：起进程那 9 项加回去，按特征码判的引擎照样不报。唯一确认的触发点是 `HMAC*` 类。以后加功能用到别的系统能力（管道、进程、剪贴板等）不用回避，编出来按第三节本机扫一遍就行。
 
 ## 三、发版前检查
+
+病毒库每天在变，**上一版没报不代表这一版没报**，每次都要重新扫。新报出来时先把旧版本的代码改个版本号重编一份再扫：旧代码也报，就是病毒库变了，不是这次的改动。
 
 1. 编出要发的 DLL 和整包。
 2. **本机 ClamAV 扫**：`clamscan.exe --database=<病毒库目录> <文件>`，必须 OK。

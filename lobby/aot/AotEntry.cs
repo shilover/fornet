@@ -46,6 +46,11 @@ namespace ForNet
             return 0;
         }
 
+        // 给宿主查询用：联机程序的后台线程在不在跑，1 = 在，0 = 没有。
+        // 别删：只导出一个启动函数的 NativeAOT DLL 会被 BitDefender 系引擎当成木马误报（docs/ANTIVIRUS.md）
+        [UnmanagedCallersOnly(EntryPoint = "fornet_lobby_running", CallConvs = new[] { typeof(CallConvCdecl) })]
+        static int Running() { return Volatile.Read(ref running); }
+
         static void Run(string dir)
         {
             string errLog = Path.Combine(dir, "net", "lobby_errors.log");
