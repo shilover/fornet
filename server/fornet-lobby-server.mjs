@@ -3,6 +3,7 @@
 // 许可证 AGPL-3.0（见 server/LICENSE），不提供任何担保。架这台服务器的人是服务运营者，自己负责当地合规（server/README.md）。
 //
 // node server/fornet-lobby-server.mjs [--port 27020] [--host ::] [--relay] [--quiet] [--upstream 域名或IP:端口 …]
+// --svc <命令名>=<IP:端口>：把 "<S>|<命令名>|…" 控制包转给另一个 UDP 服务（见 svcs 那段），默认没有。
 // 环境变量 PORT / HOST / RELAY=1 也行。--upstream 可以写多个（服务器互通）。
 // 默认 --host :: 双栈（IPv4 + IPv6 一个端口）；--host 0.0.0.0 = 只听 IPv4（旧行为）；--host 可写多个（逗号分开），
 // 机器有好几个公网 IPv6 时写 --host 0.0.0.0,<AAAA 指向的那个 IPv6>（见 socks 那段）。
@@ -860,6 +861,32 @@ function send(text, to) {
 }
 const sendDone = (err) => { if (err) stats.sendErr++; };
 
+// 外挂服务：--svc <命令名>=<IP:端口>（可写多个）。"<S>|<命令名>|…" 这种控制包本服务器自己不认，原样转给那个 UDP 服务，它的回话再发给玩家。
+// 用处：游戏自己的小功能（留言板、约战……）单独一个进程，和大厅共用一个对外端口，这边不用懂它的内容。没写 --svc 就没有这回事。
+// 格式：去 "<玩家端点>\n<原包>"，回 "<玩家端点>\n<要发的包>"；只认登记过的服务发来的、以 "<S>|" 开头的回话。
+// 服务最好放在本机（127.0.0.1）：它能让这台服务器往任何地址发包。限速 / 防放大由服务自己做（来源地址可以伪造）。
+const svcs = new Map();
+let svcSock = null;
+for (const [i, a] of process.argv.entries()) {
+    if (a !== '--svc') continue;
+    const m = /^([A-Z][A-Z0-9]{1,11})=(\d+\.\d+\.\d+\.\d+):(\d{1,5})$/.exec(process.argv[i + 1] || '');
+    if (!m) { console.error('[server] --svc 要写成 命令名=IP:端口，比如 --svc CH=127.0.0.1:27032'); process.exit(1); }
+    svcs.set(m[1], { host: m[2], port: Number(m[3]) });
+}
+if (svcs.size > 0) {
+    svcSock = dgram.createSocket('udp4');
+    svcSock.on('error', (e) => log('[svc]', e.message));
+    svcSock.on('message', (buf, r) => {
+        if (![...svcs.values()].some((s) => s.host === r.address && s.port === r.port)) return;
+        const nl = buf.indexOf(10);
+        if (nl < 7 || nl > 60) return;
+        const body = buf.toString('utf8', nl + 1);
+        if (body.startsWith(`${WS}|`)) send(body, buf.toString('latin1', 0, nl));
+    });
+    svcSock.bind(0, [...svcs.values()].every((s) => s.host.startsWith('127.')) ? '127.0.0.1' : '0.0.0.0');
+}
+function toSvc(s, from, text) { svcSock.send(`${from}\n${text}`, s.port, s.host, sendDone); }
+
 function mpTagInMatch(tag) {
     if (!tag) return false;
     return String(tag).split(';').some((p) => p === 'st=cd' || p === 'st=fight');
@@ -1245,6 +1272,7 @@ function onControl(f, from, text) {
         }
         default:
             if (ranked && f[1]?.[0] === 'R' && ranked.onControl(f, from)) return;
+            if (svcs.has(f[1])) { toSvc(svcs.get(f[1]), from, text); return; }
             stats.dropped++;
     }
 }
