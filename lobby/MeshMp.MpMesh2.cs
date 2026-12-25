@@ -190,6 +190,7 @@ namespace ForNet
             else { peer.LastDirectRx = DateTime.UtcNow; peer.DirectVerified = true; }      // 能收到它带正确签名的状态包 = 直连是通的（握手可能丢了一个）
             if (d.TryGetValue("seq", out src) && int.TryParse(src, out seq) && Dedupe != null && !Dedupe(pid.ToString(), seq)) { MpDup++; return true; }
             peer.LastStateAt = DateTime.UtcNow;
+            if (!hasAi) LearnNick(peer, d);
             if (fromBridge) peer.BuRxCount++; else peer.DirectRxCount++;
             MpRx++;
             string taggedRx = StripSrc(s) + "src=" + pid + "\n";
@@ -197,6 +198,13 @@ namespace ForNet
             if (DuelOn) { int sq2; string sv2; DuelAfterRx(pid, d.TryGetValue("seq", out sv2) && int.TryParse(sv2, out sq2) ? sq2 : -1, taggedRx); }
             got = 1;
             return true;
+        }
+
+        // 经大厅服务器介绍进来的成员没带昵称：名单里写成"玩家2"，AI 等人的房间提示"对方 已离开房间"。从状态包 nm= 补上
+        static void LearnNick(MpPeerState p, Dictionary<string, string> d)
+        {
+            string v;
+            if (string.IsNullOrEmpty(p.Nick) && d.TryGetValue("nm", out v) && v.Length > 0) p.Nick = v.Replace(",", " ").Replace("|", " ");
         }
 
         // 房主 / 客户端：已经登记过的玩家状态包（直连收到，调用方已确认来源）
@@ -210,6 +218,7 @@ namespace ForNet
             if (!d.TryGetValue("seq", out v) || !int.TryParse(v, out seq)) return false;
             if (Dedupe != null && !Dedupe(pid.ToString(), seq)) { MpDup++; return true; }
             p.LastStateAt = DateTime.UtcNow;
+            if (!p.IsAi) LearnNick(p, d);
             p.DirectRxCount++;
             MpRx++;
             string taggedDs = StripSrc(body) + "src=" + pid + "\n";
@@ -553,6 +562,7 @@ namespace ForNet
                     if (sd.TryGetValue("seq", out sq) && int.TryParse(sq, out seq) && Dedupe != null
                         && !Dedupe(outPid.ToString(), seq)) { MpDup++; return; }
                     src.LastStateAt = DateTime.UtcNow;
+                    if (!outIsAi) LearnNick(src, sd);
                     src.ViaRxCount++;
                     MpRx++;
                     string taggedV = StripSrc(payload) + "src=" + outPid + "\n";

@@ -983,7 +983,7 @@ namespace ForNet
             if (ml == null || ml.Mesh == null) return null;
             foreach (var p in ml.MpPlayers())     // 没报昵称的显示成"玩家<编号>"：当没有，退回握手里的昵称
                 if (!ml.Mesh.IsAiPid(p.Key) && p.Key != ml.Mesh.MyPid && !string.IsNullOrEmpty(p.Value) && p.Value != "玩家" + p.Key) return p.Value;
-            return null;
+            return s.Wire.HelloNick;     // 经大厅服务器进来的，成员名单里没有昵称（12-25 双开：提示写成"对方 已离开房间"）
         }
 
         // 等人的房间有真人来了（起：状态包或握手都算，PeerSeen）：停掉 AI（两头的连接 + LocalAi），房间转正成正式联机，
