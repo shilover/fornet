@@ -22,7 +22,7 @@ end
 
 -- 建一份新的。成功返回根控件（调用方负责 AddToViewport 的时机：这里不加）；失败抛错
 function K.build(pc)
-    S = { pools = { img = {}, rect = {}, text = {} }, n = { img = 0, rect = 0, text = 0 }, tex = {}, font = {}, keep = 0, z = 0, pc = pc, hits = {} }
+    S = { pools = { img = {}, rect = {}, text = {}, disc = {}, line = {} }, n = { img = 0, rect = 0, text = 0, disc = 0, line = 0 }, tex = {}, font = {}, keep = 0, z = 0, pc = pc, hits = {} }
     S.w = StaticFindObject(WBL):Create(pc, StaticFindObject("/Script/UMG.UserWidget"), pc)
     local root = new("CanvasPanel")
     S.w.WidgetTree.RootWidget = root
@@ -125,7 +125,7 @@ end
 
 -- ---------------------------------------------------------------- 画
 function K.begin()
-    S.n.img, S.n.rect, S.n.text, S.z = 0, 0, 0, 0
+    S.n.img, S.n.rect, S.n.text, S.n.disc, S.n.line, S.z = 0, 0, 0, 0, 0, 0
     S.hits, K.tickLoads, S.waiting = {}, 0, false
 end
 local function take(kind)
@@ -164,6 +164,37 @@ function K.frame(x, y, w, h, c, t)
     t = t or 1
     K.rect(x, y, w, t, c); K.rect(x, y + h - t, w, t, c)
     K.rect(x, y + t, t, h - 2 * t, c); K.rect(x + w - t, y + t, t, h - 2 * t, c)
+end
+-- 圆：c = 里面的颜色，ring / t = 边线颜色和粗细（不给就没有边）。用引擎自带的圆角画法，不要贴图，放多大都清楚
+function K.disc(cx, cy, r, c, ring, t)
+    local p = take("disc")
+    place(p, cx - r, cy - r, r * 2, r * 2)
+    local k = ring and string.format("%.3f,%.3f,%.3f,%.3f,%g", ring[1], ring[2], ring[3], ring[4] or 1, t or 1) or ""
+    if p.rk ~= k then
+        p.rk = k
+        local ok, err = pcall(function()
+            local b = p.w.Brush
+            b.DrawAs = 4                         -- RoundedBox
+            local o = b.OutlineSettings
+            o.RoundingType = 1                   -- 半径 = 半高：正方形就是圆
+            o.Width = ring and (t or 1) or 0
+            o.Color = { SpecifiedColor = lin(ring or { 0, 0, 0, 0 }), ColorUseRule = 0 }
+            o.bUseBrushTransparency = false
+            p.w:SetBrush(b)
+        end)
+        if not ok and not K.discErr then K.discErr = true; out("!! 界面画不出圆：%s", tostring(err)) end
+    end
+    if tint(p, c) then p.w:SetColorAndOpacity(lin(c)) end
+end
+-- 斜线：从 (x1, y1) 到 (x2, y2)，t = 粗细
+function K.line(x1, y1, x2, y2, t, c)
+    local p = take("line")
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.sqrt(dx * dx + dy * dy)
+    place(p, (x1 + x2 - len) / 2, (y1 + y2 - t) / 2, len, t)
+    local a = math.deg(math.atan(dy, dx))
+    if p.ang ~= a then p.ang = a; p.w:SetRenderTransformAngle(a) end
+    if tint(p, c) then p.w:SetColorAndOpacity(lin(c)) end
 end
 local WHITE = { 1, 1, 1, 1 }
 -- o.tint 染色；o.box 九宫格边距（0–0.5 的比例，上下左右一样或 {l,t,r,b}）；o.uv = {u0,v0,u1,v1} 只画贴图的一块
