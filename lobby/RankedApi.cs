@@ -103,7 +103,7 @@ namespace ForNet
                 { "sid", rl != null ? rl.Sid ?? "" : "" }, { "lmt", s != null ? s.LocalMt ?? "" : "" }, { "pmt", rl != null ? rl.PeerMt ?? "" : "" },
                 { "prk", rl != null ? rl.PeerRk ?? "" : "" }, { "pquit", rl != null ? rl.PeerQuit ?? "" : "" }, { "lquit", s != null ? s.LocalQuit ?? "" : "" },
                 { "lrkd", s != null ? s.LocalRkd ?? "" : "" }, { "lrfp", s != null ? s.LocalRfp ?? "" : "" },
-                { "rid", rl != null ? rl.RoomId ?? "" : "" }, { "mprk", s != null && MpCfg.Rank && (s.MpJoin || (s.Role == "host" && MpCfg.Max >= 2)) ? "1" : "0" },     // 多人排位房：房间号 = 对局的会话号
+                { "rid", rl != null ? rl.RoomId ?? "" : "" }, { "mprk", s != null && s.Mode != "ai" && MpCfg.Rank && (s.MpJoin || (s.Role == "host" && MpCfg.Max >= 2)) ? "1" : "0" },     // 多人排位房：房间号 = 对局的会话号
             };
             Ext.Cmd(Name, d);
             var n = R("_logn");

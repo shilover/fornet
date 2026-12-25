@@ -401,7 +401,7 @@ namespace ForNet
                                 if (slMp != null) slMp.SetMpState(mpmSt);
                             }
                         }
-                        var st = Role == "client" || Role == "host" ? (RankPid != null || MpCfg.Rank ? Stats : null) : null;
+                        var st = Role == "client" || Role == "host" ? (RankPid != null || MpCfg.Rank && Mode != "ai" ? Stats : null) : null;
                         if (st != null)
                         {
                             string wc, wcs, ev;

@@ -838,6 +838,7 @@ namespace ForNet
             var ses = new Session("host", mode, t, null, port, cfg.Name, d, doBackup, cfg.Secret);
             if (MpCfg.Max >= 2 && mode != "ranked")
             {
+                if (MpCfg.Rank && sl != null) { sl.RankPid = Rank.Pid; ses.Stats = Rank.Stats; }     // 多人排位房（同 StartSession）：带排位账号登记，转正后招式统计交给插件
                 ses.FromAiWait = true;
                 ses.SyncMpTag(currentMpTag);
             }
@@ -860,12 +861,14 @@ namespace ForNet
             StopWait();
             if (!AiRunning) return;
             var m = cfg.AiRoomMode;
+            bool rank = m == "ranked", rankMp = rank && !cfg.RankClassic;     // rankMp：排位的等人房间开成服务器大厅里的多人排位房（和 mphost rk=1 同一种）
             if (cfg.Safe) { Warn(SafeMsg()); return; }     // 0.34 评审：等人房间也受安全模式管
             if (!Consent.Has(Modes.IsBridge(m) ? "bridge_match" : m)) { Warn(L.T("同时开放房间需先同意条款", "Hosting a room needs your consent first (the panel asks)")); return; }
             // 排位的等人房间：这个模式要"确实激活"才开——排位扩展包装上并启用、这台大厅服务器开了 --ranked、
             // 本机排位账号已经在服务器登记过。还没就绪时只把开关记下来（waitRankPending），Tick 里每几秒再看一次，就绪了自动开
             waitRankPending = false;
-            if (m == "ranked")
+            if (rankMp && !Consent.Has("server")) { Warn(L.T("同时开放房间需先同意条款", "Hosting a room needs your consent first (the panel asks)")); return; }
+            if (rank)
             {
                 string why = RankWaitWhy();
                 if (why.Length > 0)
@@ -884,14 +887,16 @@ namespace ForNet
                     try { File.Delete(Path.Combine(wdir, f)); } catch (Exception) { }
                 // 12-08 用户："AI 对战与开新版房间不冲突，有人加进来再正式切换到房间里"：排位以外的等人房间开成新版 1v1 对决房
                 // （全互连），游戏照常和 AI 打、不进房间；有真人拿到编号 → CheckWait 停 AI、转正，游戏这间房固定按对决（aiwait=1）。
-                // 放弃"进房观战主机和 AI 打"。排位还没迁到新版，照旧开旧版 1v1 等人房间
+                // 放弃"进房观战主机和 AI 打"。排位房也是这样开，多带排位标记；只有 rankclassic=1 还开旧版 1v1 等人房间
+                if (rankMp) m = "server";
+                MpCfg.Rank = rankMp;
                 if (m == "ranked") MpCfg.Max = 0;
                 else
                 {
                     if (MpCfg.Max < 2) MpCfg.Max = WaitMpMax;
                     MpCfg.Join = false;
                     MpCfg.JoinWatch = false;
-                    currentMpTag = Session.BuildMpTag("duel", "0", "idle", null);
+                    currentMpTag = Session.BuildMpTag(rankMp ? "ranked" : "duel", "0", "idle", null);
                 }
                 var ses = NewHost(m, wdir);
                 ses.Log = x => { lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("[等人的房间] ", "[Room] ") + x; };
@@ -906,12 +911,13 @@ namespace ForNet
                 if (ais != null && !ses.FromAiWait) ais.SpecRelay = ses;     // AI 对打的两路包给等人房间的观战者（旧版等人房间才有）
                 waitMode = m;
                 if (wsl != null && cfg.Upnp) Upnp.MapAsync(cfg.Port);     // 走桥接的房没有 UDP 端口，不用映射
-                lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("同时开着房间等真人（", "Also hosting a room (") + Modes.Name(m)
+                lastLog = DateTime.Now.ToString("HH:mm:ss ") + L.T("同时开着房间等真人（", "Also hosting a room (") + Modes.Name(cfg.AiRoomMode)
                           + L.T("）：有人进来就结束 AI 对战", "): the AI battle ends when a player joins");
             }
             catch (Exception ex)
             {
                 waitSes = null;
+                MpCfg.Rank = false;
                 Warn(L.T("房间创建失败（AI 对战不受影响）：", "Can't open the room (the AI battle goes on): ") + ex.Message
                      + (ex is SocketException ? L.T("（端口可能被占用）", " (port in use?)") : ""));
             }
@@ -932,9 +938,9 @@ namespace ForNet
             return "";
         }
         // 现在开着 / 进着的是不是多人排位房
-        bool MpRankOn { get { return MpCfg.Rank && session != null && (MpCfg.Max >= 2 || MpCfg.Join); } }
+        bool MpRankOn { get { return MpCfg.Rank && session != null && session.Mode != "ai" && (MpCfg.Max >= 2 || MpCfg.Join); } }
         bool rankUse;      // 面板要用排位（cmd=rankuse）
-        bool RankView { get { return rankUse && Mode == "server" && !cfg.Safe && RankedSupport.Available && Consent.Has("ranked"); } }
+        bool RankView { get { return (rankUse && Mode == "server" || Mode == "ai" && waitSes != null && MpCfg.Rank) && !cfg.Safe && RankedSupport.Available && Consent.Has("ranked"); } }
         // 要加入的这间（房间号，可带 @服务器 / room: 前缀）是不是多人排位房
         bool IsRankRoom(string room)
         {
@@ -955,7 +961,7 @@ namespace ForNet
             var ais = session;
             if (ais != null && ais.SpecRelay == w) ais.SpecRelay = null;
             w.Stop();
-            if (w.FromAiWait && AiRunning) MpCfg.Max = 0;     // 新版等人房间关了：多人房设置还原（AI 对战本身不用它）
+            if (w.FromAiWait && AiRunning) { MpCfg.Max = 0; MpCfg.Rank = false; }     // 新版等人房间关了：多人房设置还原（AI 对战本身不用它）
             if (Modes.IsServer(waitMode)) Upnp.Unmap();
         }
 
@@ -1005,7 +1011,7 @@ namespace ForNet
             cfg.Mode = waitMode;
             cfg.Save();
             var who = string.IsNullOrEmpty(nick) ? L.T("有玩家", "A player") : nick + " ";
-            lastLog = DateTime.Now.ToString("HH:mm:ss ") + who + L.T("加入了你的房间，AI 对战已关闭（", "joined your room; AI battle closed (") + Modes.Name(waitMode) + L.T("）", ")");
+            lastLog = DateTime.Now.ToString("HH:mm:ss ") + who + L.T("加入了你的房间，AI 对战已关闭（", "joined your room; AI battle closed (") + Modes.Name(MpCfg.Rank ? "ranked" : waitMode) + L.T("）", ")");
             ApplyLang();
             Tick();
         }
@@ -1037,7 +1043,8 @@ namespace ForNet
             var nick = string.IsNullOrEmpty(realNick) ? L.T("对方", "The player") : realNick;
             var mode = s.Mode;
             session = null;
-            if (cfg.AiRoom && mode == cfg.AiRoomMode)
+            bool wantRank = cfg.AiRoomMode == "ranked" && !cfg.RankClassic;     // 打的时候改过开房方式：和这间房不是一种就不留它，StartAi 按新方式重开
+            if (cfg.AiRoom && mode == (wantRank ? "server" : cfg.AiRoomMode) && (!s.FromAiWait || MpCfg.Rank == wantRank))
             {
                 var wdir = Path.Combine(dir, "wait");
                 s.Retarget(wdir);
@@ -1049,15 +1056,17 @@ namespace ForNet
                 waitMode = mode;
                 if (s.FromAiWait)     // 新版等人房间：房间标签退回"对决 · 空闲"（刚才可能停在对局中）
                 {
-                    currentMpTag = Session.BuildMpTag("duel", "0", "idle", null);
+                    string wm = MpCfg.Rank ? "ranked" : "duel";
+                    currentMpTag = Session.BuildMpTag(wm, "0", "idle", null);
                     s.SyncMpTag(currentMpTag);
                     var wsl = s.T as ServerLink;
-                    if (wsl != null) wsl.UpdateMpTag("duel", "0", "idle", null);
+                    if (wsl != null) wsl.UpdateMpTag(wm, "0", "idle", null);
                 }
             }
             else
             {
                 s.Stop();
+                if (s.FromAiWait) { MpCfg.Max = 0; MpCfg.Rank = false; }
                 if (Modes.IsServer(mode)) Upnp.Unmap();
             }
             cfg.Mode = "ai";
