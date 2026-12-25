@@ -531,7 +531,7 @@ namespace ForNet
                     bool rk = r.Length > 5 && r[5] == "1";
                     // 12-22 服务器大厅也交出排位房，标签加 rk=1（装了排位玩法才交）：界面在"全部"里一起列，要加入先换到排位方式。旧面板按 rk=1 跳过
                     bool away = rk && Mode != "ranked";
-                    if (!rk && Mode == "ranked" || away && !RankedSupport.Available) continue;
+                    if (!rk && Mode == "ranked" || away && (!RankedSupport.Available || !cfg.RankClassic)) continue;     // 老版本开的两人排位房，新版进不去：不列
                     bool rkMp = r.Length > 5 && r[5] == "2";     // 2 = 多人排位房：和普通多人房列在一起，加入时带排位编号
                     if (rkMp && !RankedSupport.Available) continue;
                     if (rkMp) roomRank[r[0].Trim().ToUpperInvariant()] = true;

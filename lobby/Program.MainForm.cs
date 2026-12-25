@@ -540,6 +540,11 @@ namespace ForNet
                 Warn(L.T("此为互通房间，请使用完整房间号加入：", "Linked room: join using the full room code: ") + code + "@" + row[4].Trim());
                 return false;
             }
+            if (row.Length > 5 && row[5] == "1" && !cfg.RankClassic)     // 手输房间号：老版本开的两人排位房，协议不同进不去，直说（以前一直重试直连）
+            {
+                Warn(L.T("房主版本过低，无法加入此排位房", "The host runs an older version; this ranked room can't be joined"));
+                return false;
+            }
             roomPolicySource[code] = source;
             roomMp.Remove(code);
             roomMp.Remove("room:" + code);
