@@ -18,16 +18,27 @@ local LAT = { N = 32, MAX_RTT = 3000, JUMP = 2000,          -- 往返样本数�
         samples = {}, off = nil, rtt = nil, rttMin = nil, rttMax = nil, peerTs = nil, peerAt = nil,
         ages = {},
         st = { extra = 0, skip = 0, skipMs = 0, noSkip = 0, noWhy = {} } }
+-- Several peers, one record each: LAT.cur = function() return <the record in use> end. Without it everything lives in LAT itself.
+-- The functions below are shared by all records, so they must not write to LAT directly
+local function rec() local f = LAT.cur; return f and f() or LAT end
+LAT.SENT = 256                                               -- how many of our own ts we remember (an echo of anybody else's is not a sample)
 function LAT.ms(tn) return math.floor(tn * 1000 + 0.5) end
 
 -- 新连接 / 对方重启：对方的时钟换了，样本全作废
 function LAT.reset()
-    LAT.samples, LAT.off, LAT.rtt, LAT.rttMin, LAT.rttMax, LAT.peerTs, LAT.peerAt, LAT.ages = {}, nil, nil, nil, nil, nil, nil, {}
+    local L = rec()
+    L.samples, L.off, L.rtt, L.rttMin, L.rttMax, L.peerTs, L.peerAt, L.ages = {}, nil, nil, nil, nil, nil, nil, {}
 end
 
 -- 发送端：ts / tse / evt（evt=<招式号:我出这招时的 ts>,...，和 ev= 一一对应；旧版对方不认这几个字段，原样忽略）
 function LAT.wire(tn, events)
-    local s = string.format("ts=%d\n", LAT.ms(tn))
+    local me = LAT.ms(tn)
+    local s = string.format("ts=%d\n", me)
+    local q = LAT.sent or { n = 0, at = {}, has = {} }
+    LAT.sent = q
+    q.n = q.n % LAT.SENT + 1
+    if q.at[q.n] then q.has[q.at[q.n]] = nil end
+    q.at[q.n], q.has[me] = me, true
     if LAT.peerTs then s = s .. string.format("tse=%d:%d\n", LAT.peerTs, math.max(0, LAT.ms(tn) - LAT.peerAt)) end
     local evt = {}
     for _, e in ipairs(events or {}) do if e.ts then evt[#evt + 1] = e.id .. ":" .. e.ts end end
@@ -37,20 +48,23 @@ end
 -- 接收端：每个新包调一次。返回这一包的包龄（秒，不知道 = nil）
 function LAT.onPacket(t, tn)
     local ts = tonumber(t.ts)
-    if not ts then LAT.peerTs = nil; return nil end
+    local L = rec()
+    if not ts then L.peerTs, LAT.peerTs = nil, nil; return nil end
     local t4 = LAT.ms(tn)
-    LAT.peerTs, LAT.peerAt = ts, t4
+    L.peerTs, L.peerAt = ts, t4
+    LAT.peerTs, LAT.peerAt = ts, t4                              -- what LAT.wire echoes
     local t1, hold = (t.tse or ""):match("^(%-?%d+):(%d+)$")
     t1, hold = tonumber(t1), tonumber(hold)
+    if t1 and LAT.sent and not LAT.sent.has[t1] then t1 = nil end      -- with three or more players the echo may be of somebody else's packet
     if t1 then
         local rtt = t4 - t1 - hold
         if rtt >= 0 and rtt < LAT.MAX_RTT then
             local off = ((ts - hold - t1) + (ts - t4)) / 2       -- 对方时钟 − 我的时钟
-            if LAT.off and math.abs(off - LAT.off) > LAT.JUMP then
-                out("延迟：对方时钟跳了 %+.0f ms（对方重启游戏？），重新测", off - LAT.off)
-                LAT.samples = {}
+            if L.off and math.abs(off - L.off) > LAT.JUMP then
+                out("延迟：对方时钟跳了 %+.0f ms（对方重启游戏？），重新测", off - L.off)
+                L.samples = {}
             end
-            local sm = LAT.samples
+            local sm = L.samples
             sm[#sm + 1] = { rtt = rtt, off = off }
             if #sm > LAT.N then table.remove(sm, 1) end
             -- 时钟差取往返最小的那个样本（排队只会让往返变大，最小的那个最接近对称）；往返显示中位数
@@ -60,25 +74,27 @@ function LAT.onPacket(t, tn)
                 sorted[#sorted + 1] = x.rtt
             end
             table.sort(sorted)
-            LAT.off, LAT.rtt = best.off, sorted[math.floor((#sorted + 1) / 2)]
-            LAT.rttMin, LAT.rttMax = sorted[1], sorted[#sorted]
+            L.off, L.rtt = best.off, sorted[math.floor((#sorted + 1) / 2)]
+            L.rttMin, L.rttMax = sorted[1], sorted[#sorted]
+            if L ~= LAT then LAT.off, LAT.rtt, LAT.rttMin, LAT.rttMax = L.off, L.rtt, L.rttMin, L.rttMax end      -- for the status line
         end
     end
     local age = LAT.age(ts, tn)
     if age then
-        LAT.ages[#LAT.ages + 1] = age
-        if #LAT.ages > 300 then table.remove(LAT.ages, 1) end
+        L.ages[#L.ages + 1] = age
+        if #L.ages > 300 then table.remove(L.ages, 1) end
     end
     return age
 end
 
 -- 对方时钟的 tsMs 那一刻，离我现在多少秒（还没测出时钟差 = nil）
 function LAT.age(tsMs, tn)
-    if not (LAT.off and tsMs) then return nil end
-    return math.max(0, LAT.ms(tn) - (tsMs - LAT.off)) / 1000
+    local off = rec().off
+    if not (off and tsMs) then return nil end
+    return math.max(0, LAT.ms(tn) - (tsMs - off)) / 1000
 end
 
-function LAT.rttMs() return LAT.rtt end
+function LAT.rttMs() return rec().rtt end
 
 -- B 外推（纯函数）：pos + vel × min(age, EXTRA_MAX)，只动 XY（drivePuppet 只驱动 XY，Z 交给重力 / 起跳）
 function LAT.extrapolate(pos, vel, age)
