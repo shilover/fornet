@@ -370,8 +370,12 @@ namespace ForNet
         }
         readonly Dictionary<string, StreamRx> rxStreams = new Dictionary<string, StreamRx>();
         readonly HashSet<string> needAckSids = new HashSet<string>();
-        readonly Queue<string> recentDeliveredOrder = new Queue<string>();
-        readonly HashSet<string> recentDelivered = new HashSet<string>();
+        // 同一条消息可能经两条流各来一份（房主转发 + 对方直连），只交付先到的那份。同一条流里内容一样的是对方真的又发了一次，照常交付：
+        // 每条流数到第几次，第 n 次谁先到就交付谁
+        class Seen { public int Delivered; public DateTime At; public readonly Dictionary<string, int> PerStream = new Dictionary<string, int>(); }
+        const int MaxSeen = 128;
+        readonly Dictionary<string, Seen> seen = new Dictionary<string, Seen>();
+        readonly Queue<KeyValuePair<string, DateTime>> seenOrder = new Queue<KeyValuePair<string, DateTime>>();
         // 和 Lua 交换
         readonly string boot = DateTime.UtcNow.Ticks.ToString("x");
         string luaBoot;
@@ -538,17 +542,7 @@ namespace ForNet
             {
                 rx.held.Remove(rx.expect);
                 rx.expect++;
-                if (recentDelivered.Contains(data))
-                {
-                    Dup++;
-                    continue;
-                }
-                recentDelivered.Add(data);
-                recentDeliveredOrder.Enqueue(data);
-                if (recentDeliveredOrder.Count > 128)
-                {
-                    recentDelivered.Remove(recentDeliveredOrder.Dequeue());
-                }
+                if (OtherStreamCopy(s, data)) { Dup++; continue; }
                 dIdx++;
                 if (fIn != null) inbox.Add(new KeyValuePair<int, string>(dIdx, data));
                 Delivered++;
@@ -560,6 +554,28 @@ namespace ForNet
             }
             if (inbox.Count > MaxInbox) inbox.RemoveRange(0, inbox.Count - MaxInbox);   // Lua 太久没读（游戏卡住）：丢最老的
             needAckSids.Add(s);
+        }
+
+        // 这条是不是另一条流已经送到过的同一条
+        bool OtherStreamCopy(string stream, string data)
+        {
+            var now = DateTime.UtcNow;
+            Seen e;
+            if (!seen.TryGetValue(data, out e) || (now - e.At).TotalSeconds > Ttl) seen[data] = e = new Seen();      // 过了重发期限，另一份不会再来了
+            int n;
+            e.PerStream.TryGetValue(stream, out n);
+            e.PerStream[stream] = ++n;
+            if (n <= e.Delivered) return true;
+            e.Delivered = n;
+            e.At = now;
+            seenOrder.Enqueue(new KeyValuePair<string, DateTime>(data, now));
+            if (seenOrder.Count > MaxSeen)
+            {
+                var old = seenOrder.Dequeue();
+                Seen o;
+                if (seen.TryGetValue(old.Key, out o) && o.At == old.Value) seen.Remove(old.Key);      // 之后又送到过的先留着
+            }
+            return false;
         }
 
         // Session 每圈调一次（约 15 毫秒）
